@@ -9,16 +9,7 @@ from dataclasses import dataclass
 import nltk
 import numpy as np
 import pandas as pd
-import torch
-
-try:
-    import torchaudio
-except Exception:  # broken installs (missing native libs, ABI mismatch) should
-    torchaudio = None  # degrade to the HuggingFace path, not crash the import
-
 from nltk.data import load as nltk_load
-from transformers import Wav2Vec2ForCTC
-from transformers import Wav2Vec2Processor
 
 try:
     from numba import njit
@@ -41,6 +32,12 @@ from whispermlx.utils import PUNKT_LANGUAGES
 from whispermlx.utils import interpolate_nans
 
 logger = get_logger(__name__)
+
+_TORCH_ALIGN_HINT = (
+    "This alignment checkpoint has no MLX safetensors weights, so the PyTorch "
+    "fallback is required. Install the optional extra with:\n"
+    "    pip install 'whispermlx[torch]'"
+)
 
 
 def _safe_njit(**kwargs):
@@ -181,59 +178,18 @@ def load_align_model(
                     e,
                 )
 
-    if torchaudio is not None and model_name in torchaudio.pipelines.__all__:
-        pipeline_type = "torchaudio"
-        bundle = torchaudio.pipelines.__dict__[model_name]
-        align_model = bundle.get_model(dl_kwargs={"model_dir": model_dir}).to(device)
-        labels = bundle.get_labels()
-        align_dictionary = {c.lower(): i for i, c in enumerate(labels)}
-    else:
-        # When torchaudio is unavailable, TORCHAUDIO_PIPELINE_TO_HF already
-        # rewrote the bundle name into an HF repo id above.
-        try:
-            processor = Wav2Vec2Processor.from_pretrained(
-                hf_model_name, cache_dir=model_dir, local_files_only=model_cache_only
-            )  # nosec B615
-            align_model = Wav2Vec2ForCTC.from_pretrained(
-                hf_model_name, cache_dir=model_dir, local_files_only=model_cache_only
-            )  # nosec B615
-        except Exception as e:
-            err_str = str(e).lower()
-            is_network_err = any(
-                k in err_str
-                for k in (
-                    "max retries",
-                    "connection",
-                    "httpsconnectionpool",
-                    "nodename nor servname",
-                )
-            )
-            if is_network_err:
-                logger.warning(
-                    f"{e}\n"
-                    "Failed to reach HuggingFace — if you are offline or behind a firewall, "
-                    "re-run with --model_cache_only to load from local cache."
-                )
-            else:
-                logger.error(
-                    f"Failed to load align_model {hf_model_name!r}: {type(e).__name__}: {e}\n"
-                    "If the repo name is correct, this is not necessarily a missing model — "
-                    "an interrupted download, a gated repo or a cache permission problem "
-                    "raises here too. See https://huggingface.co/models for finetuned "
-                    "wav2vec2.0 models."
-                )
-            raise ValueError(
-                f'Could not load align_model "{hf_model_name}" '
-                f"({type(e).__name__}: {e}). If the name is correct, check that the model is "
-                "reachable on huggingface (https://huggingface.co/models) or is a torchaudio "
-                "pipeline (https://pytorch.org/audio/stable/pipelines.html#id14)."
-            ) from e
-        pipeline_type = "huggingface"
-        align_model = align_model.to(device)
-        labels = processor.tokenizer.get_vocab()
-        align_dictionary = {
-            char.lower(): code for char, code in processor.tokenizer.get_vocab().items()
-        }
+    try:
+        from whispermlx import _align_torch
+    except ImportError as e:
+        raise ImportError(_TORCH_ALIGN_HINT) from e
+
+    align_model, align_dictionary, pipeline_type = _align_torch.load_torch_align_model(
+        model_name,
+        hf_model_name,
+        device,
+        model_dir=model_dir,
+        model_cache_only=model_cache_only,
+    )
 
     align_metadata = {
         "language": language_code,
@@ -246,9 +202,9 @@ def load_align_model(
 
 def align(
     transcript: Iterable[SingleSegment],
-    model: torch.nn.Module,
+    model,
     align_model_metadata: dict,
-    audio: str | np.ndarray | torch.Tensor,
+    audio: str | np.ndarray,
     device: str,
     interpolate_method: str = "nearest",
     return_char_alignments: bool = False,
@@ -262,8 +218,8 @@ def align(
 
     if isinstance(audio, str):
         audio = load_audio(audio)
-    elif torch.is_tensor(audio):
-        audio = audio.detach().cpu().numpy()
+    else:
+        audio = _as_numpy(audio)
 
     audio = np.asarray(audio, dtype=np.float32)
     if audio.ndim == 1:
@@ -390,29 +346,21 @@ def align(
 
         # TODO: Probably can get some speedup gain with batched inference here
         waveform_segment = audio[:, f1:f2]
+        original_length = waveform_segment.shape[-1]
         # Handle the minimum input length for wav2vec2 models
-        if waveform_segment.shape[-1] < 400:
-            lengths = torch.as_tensor([waveform_segment.shape[-1]]).to(device)
-            waveform_segment = np.pad(
-                waveform_segment, ((0, 0), (0, 400 - waveform_segment.shape[-1]))
-            )
-        else:
-            lengths = None
+        if original_length < 400:
+            waveform_segment = np.pad(waveform_segment, ((0, 0), (0, 400 - original_length)))
 
         if model_type == "mlx":
             logits = model(mx.array(waveform_segment))
             # mlx.core exposes logsumexp/softmax but not log_softmax directly.
             emission = np.asarray(nn.log_softmax(logits[0], axis=-1), dtype=np.float32)
-        elif model_type == "torchaudio":
-            with torch.inference_mode():
-                emissions, _ = model(torch.from_numpy(waveform_segment).to(device), lengths=lengths)
-                emissions = torch.log_softmax(emissions, dim=-1)
-            emission = emissions[0].cpu().detach().numpy().astype(np.float32)
-        elif model_type == "huggingface":
-            with torch.inference_mode():
-                emissions = model(torch.from_numpy(waveform_segment).to(device)).logits
-                emissions = torch.log_softmax(emissions, dim=-1)
-            emission = emissions[0].cpu().detach().numpy().astype(np.float32)
+        elif model_type in ("torchaudio", "huggingface"):
+            from whispermlx import _align_torch
+
+            emission = _align_torch.compute_emission(
+                model, model_type, waveform_segment, device, original_length
+            )
         else:
             raise NotImplementedError(f"Align model of type {model_type} not supported.")
 
@@ -682,7 +630,7 @@ if _HAS_NUMBA:
 
 def _as_numpy(x) -> np.ndarray:
     """Coerce torch tensors and array-likes to a numpy array."""
-    if torch.is_tensor(x):
+    if hasattr(x, "detach") and hasattr(x, "cpu") and hasattr(x, "numpy"):
         return x.detach().cpu().numpy()
     return np.asarray(x)
 

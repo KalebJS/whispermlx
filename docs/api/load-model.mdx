@@ -29,7 +29,7 @@ Loads a Whisper model and returns an `MLXWhisperPipeline` ready for transcriptio
 </ParamField>
 
 <ParamField path="device" type="string" required>
-  Device for the VAD model. Use `"cpu"` or `"mps"`. MLX Whisper inference always runs on Apple Silicon GPU automatically — this parameter does not affect it.
+  Device for the legacy torch VAD backends (`"pyannote"`, `"silero"`). Use `"cpu"` or `"mps"`. The default MLX VAD and Whisper inference always run on Apple Silicon GPU automatically.
 </ParamField>
 
 <ParamField path="device_index" type="integer" default="0">
@@ -56,8 +56,12 @@ Loads a Whisper model and returns an `MLXWhisperPipeline` ready for transcriptio
   A pre-instantiated VAD model. When provided, `vad_method` is ignored. Use this to share a single VAD instance across multiple calls.
 </ParamField>
 
-<ParamField path="vad_method" type="string" default="pyannote">
-  VAD backend to use when `vad_model` is not provided. Accepted values: `"pyannote"` (default) or `"silero"`.
+<ParamField path="vad_method" type="string" default="mlx-silero">
+  VAD backend to use when `vad_model` is not provided. Accepted values: `"mlx-silero"` (default, runs on MLX), `"pyannote"`, or `"silero"`. The latter two require the optional `[torch]` extra.
+</ParamField>
+
+<ParamField path="vad_model_name" type="string" default="mlx-community/silero-vad-v6">
+  Hugging Face repo ID or local directory for the MLX Silero VAD model. Only used when `vad_method` is `"mlx-silero"`.
 </ParamField>
 
 <ParamField path="vad_options" type="object">
@@ -97,8 +101,9 @@ def load_model(
     asr_options: dict | None = None,
     language: str | None = None,
     vad_model: Vad | None = None,
-    vad_method: str | None = "pyannote",
+    vad_method: str | None = "mlx-silero",
     vad_options: dict | None = None,
+    vad_model_name: str | None = None,
     model=None,
     task: str = "transcribe",
     download_root: str | None = None,
@@ -123,8 +128,8 @@ result = model.transcribe("audio.mp3")
 model = whispermlx.load_model(
     "large-v3",
     device="cpu",
-    vad_method="silero",
-    vad_options={"vad_onset": 0.4, "vad_offset": 0.3},
+    vad_model_name="mlx-community/silero-vad-v6",
+    vad_options={"vad_onset": 0.4},
 )
 ```
 
@@ -146,7 +151,7 @@ model = whispermlx.load_model(
 </CodeGroup>
 
 <Note>
-  The `device` parameter only controls where the VAD model (pyannote or silero) runs. MLX Whisper inference executes on the Apple Silicon GPU automatically regardless of this setting.
+  The `device` parameter only controls the legacy torch backends (pyannote or torch Silero VAD). The default MLX VAD, alignment, diarization, and Whisper inference all run on the Apple Silicon GPU automatically.
 </Note>
 
 ## Related

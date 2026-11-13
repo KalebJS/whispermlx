@@ -144,10 +144,48 @@ class TestCLIParsing:
         )
         assert captured["task"] == "translate"
 
-    def test_default_vad_method_is_pyannote(self, monkeypatch, tmp_path):
+    def test_default_vad_method_is_mlx_silero(self, monkeypatch, tmp_path):
         captured = {}
         _run_cli(monkeypatch, ["whispermlx", str(tmp_path / "audio.wav")], captured)
-        assert captured["vad_method"] == "pyannote"
+        assert captured["vad_method"] == "mlx-silero"
+
+    def test_vad_model_option(self, monkeypatch, tmp_path):
+        captured = {}
+        _run_cli(
+            monkeypatch,
+            [
+                "whispermlx",
+                str(tmp_path / "audio.wav"),
+                "--vad_model",
+                "org/custom-vad",
+            ],
+            captured,
+        )
+        assert captured["vad_model"] == "org/custom-vad"
+
+    def test_default_vad_model_is_none(self, monkeypatch, tmp_path):
+        captured = {}
+        _run_cli(monkeypatch, ["whispermlx", str(tmp_path / "audio.wav")], captured)
+        assert captured["vad_model"] is None
+
+    def test_default_diarize_model_is_mlx(self, monkeypatch, tmp_path):
+        captured = {}
+        _run_cli(monkeypatch, ["whispermlx", str(tmp_path / "audio.wav")], captured)
+        assert captured["diarize_model"] == "mlx-community/Nemotron-3-Diarization"
+
+    def test_default_diarize_backend_is_auto(self, monkeypatch, tmp_path):
+        captured = {}
+        _run_cli(monkeypatch, ["whispermlx", str(tmp_path / "audio.wav")], captured)
+        assert captured["diarize_backend"] == "auto"
+
+    def test_pyannote_diarize_backend_choice(self, monkeypatch, tmp_path):
+        captured = {}
+        _run_cli(
+            monkeypatch,
+            ["whispermlx", str(tmp_path / "audio.wav"), "--diarize_backend", "pyannote"],
+            captured,
+        )
+        assert captured["diarize_backend"] == "pyannote"
 
     def test_silero_vad_method(self, monkeypatch, tmp_path):
         captured = {}

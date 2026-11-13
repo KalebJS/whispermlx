@@ -27,16 +27,24 @@ uv add whispermlx
 
 </CodeGroup>
 
-This installs all required dependencies, including:
+This installs the MLX-only stack:
 
 - `mlx-whisper` — ASR inference on Apple Silicon
-- `mlx-audio` — MLX wav2vec2 encoder used by the alignment stage
-- `torch` and `torchaudio` — CPU wheels, used by VAD, diarization and the alignment fallback
-- `transformers` — alignment fallback for checkpoints without safetensors weights
-- `pyannote-audio` — VAD and speaker diarization
+- `mlx-audio` — MLX Silero VAD, diarization (Nemotron/Sortformer), wav2vec2 alignment, and the WeSpeaker embedding model
+- `transformers`, `numpy`, `pandas`, `numba`-optional — supporting libraries
+
+The default path never imports `torch`, `torchaudio`, `pyannote-audio`, or the torch alignment code. If you need the legacy backends — pyannote VAD/diarization, torch Silero, or the wav2vec2 alignment fallback for checkpoints without safetensors — install the extra:
+
+```bash
+pip install "whispermlx[torch]"
+# or: uv add "whispermlx[torch]"
+```
 
 <Note>
-  `torch` and `torchaudio` are installed as CPU wheels from the PyTorch CPU index. They are used for VAD, diarization and the alignment fallback — not for Whisper inference, which runs via MLX.
+  `torch` may still be present in your environment as a transitive dependency of
+  `mlx-whisper`. whispermlx itself does not import it on the default path; the
+  `[torch]` extra is what adds pyannote-audio, torchaudio, and the torch
+  alignment fallback.
 </Note>
 
 ## Model downloads
@@ -59,24 +67,36 @@ whispermlx audio.mp3 --model mlx-community/whisper-large-v3-turbo
 
 To use a custom cache directory, pass `--model_dir` on the CLI or set `download_root` in `load_model()`.
 
-## Speaker diarization setup
+## Speaker diarization
 
-Speaker diarization requires a Hugging Face access token and acceptance of the pyannote model agreement.
+The default diarization backend runs on MLX with `mlx-community/Nemotron-3-Diarization`. It is ungated, needs **no Hugging Face token**, and supports up to 8 speakers per file:
+
+```bash
+whispermlx audio.mp3 --model large-v3 --diarize
+```
+
+### Legacy pyannote backend (optional)
+
+The pyannote pipeline is still available if you need unlimited speakers or pyannote's own embeddings. It requires the `[torch]` extra, a Hugging Face access token, and acceptance of the pyannote model agreement.
 
 <Steps>
+  <Step title="Install the torch extra">
+    ```bash
+    pip install "whispermlx[torch]"
+    ```
+  </Step>
   <Step title="Create a Hugging Face access token">
     Go to [https://huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) and create a token with **read** access.
   </Step>
   <Step title="Accept the model agreement">
     Visit the [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) model page and accept the user agreement while logged in to your Hugging Face account.
   </Step>
-  <Step title="Pass the token to whisper(ml)x">
-    Provide your token via the CLI flag or the Python API:
-
+  <Step title="Pass the token and select the backend">
     <CodeGroup>
 
     ```bash CLI
-    whispermlx audio.mp3 --model large-v3 --diarize --hf_token YOUR_TOKEN
+    whispermlx audio.mp3 --model large-v3 --diarize \
+      --diarize_backend pyannote --hf_token YOUR_TOKEN
     ```
 
     ```python Python
@@ -91,7 +111,7 @@ Speaker diarization requires a Hugging Face access token and acceptance of the p
 </Steps>
 
 <Warning>
-  Without a valid token and accepted model agreement, diarization will fail with an authentication error when downloading the pyannote model.
+  Without a valid token and accepted model agreement, the pyannote backend will fail with an authentication error when downloading the model.
 </Warning>
 
 ## Supported Python versions

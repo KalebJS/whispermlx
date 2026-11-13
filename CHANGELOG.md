@@ -2,7 +2,18 @@
 
 ### Feat
 
+- MLX Silero VAD as the default VAD backend (`mlx-community/silero-vad-v6`)
+- MLX diarization (Nemotron-3 / Sortformer) as the default backend
+- MLX WeSpeaker speaker embeddings (256-d) via `--speaker_embeddings`
+- torch/pyannote moved to the optional `[torch]` extra; `--diarize_backend {auto,mlx,pyannote}`
+- `--vad_model` to select an MLX Silero checkpoint
 - MLX wav2vec2 alignment backend with torch fallback
+
+### Breaking
+
+- default VAD and diarization models changed; no Hugging Face token is required by default
+- the MLX diarizer is capped at 8 speakers per file (`--max_speakers` filters to the top-N; `min_speakers` is ignored)
+- pyannote VAD/diarization and the torch alignment fallback now require `pip install 'whispermlx[torch]'`
 
 ## v3.14.0 (2026-09-30)
 

@@ -29,10 +29,12 @@ def test_load_align_model_falls_back_to_hf_when_torchaudio_missing():
     fake_processor.tokenizer.get_vocab.return_value = fake_vocab
     fake_model = mock.MagicMock()
 
+    import whispermlx._align_torch as AT
+
     with (
-        mock.patch.object(A, "torchaudio", None),
-        mock.patch.object(A, "Wav2Vec2Processor") as proc_cls,
-        mock.patch.object(A, "Wav2Vec2ForCTC") as model_cls,
+        mock.patch.object(AT, "torchaudio", None),
+        mock.patch.object(AT, "Wav2Vec2Processor") as proc_cls,
+        mock.patch.object(AT, "Wav2Vec2ForCTC") as model_cls,
     ):
         proc_cls.from_pretrained.return_value = fake_processor
         model_cls.from_pretrained.return_value = fake_model

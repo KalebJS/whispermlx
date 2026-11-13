@@ -1,47 +1,78 @@
 ---
 title: "Speaker Diarization"
-description: "Identify which speaker said what using pyannote-audio speaker diarization."
+description: "Identify which speaker said what using MLX diarization and speaker embeddings."
 ---
 
-Speaker diarization answers the question "who spoke when?" It assigns a speaker label to each segment and word in a transcript. whisper(ml)x uses [pyannote-audio](https://github.com/pyannote/pyannote-audio)'s `speaker-diarization-community-1` model to perform this step.
+Speaker diarization answers the question "who spoke when?" It assigns a speaker label to each segment and word in a transcript. whisper(ml)x runs diarization on MLX by default with [`mlx-community/Nemotron-3-Diarization`](https://huggingface.co/mlx-community/Nemotron-3-Diarization) — no Hugging Face token, no gated model.
 
-## Prerequisites
-
-The diarization model is gated on Hugging Face. Before using it, complete these steps:
-
-<Steps>
-  <Step title="Create a Hugging Face account and generate an access token">
-    Go to [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) and create a token with at least **read** access.
-  </Step>
-  <Step title="Accept the model agreement">
-    Visit the [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) model page on Hugging Face and accept the usage agreement. You must be signed in.
-  </Step>
-  <Step title="Pass the token to whisper(ml)x">
-    Provide your token via `--hf_token` on the CLI or the `token` parameter on `DiarizationPipeline`.
-  </Step>
-</Steps>
-
-## CLI usage
-
-Enable diarization with the `--diarize` flag and supply your token:
+## Quick start
 
 ```bash
-whispermlx audio.mp3 --model large-v3 --diarize --hf_token YOUR_TOKEN
+whispermlx audio.mp3 --model large-v3 --diarize
 ```
 
-Provide speaker count hints if you know how many speakers are present:
+Speaker labels (`SPEAKER_00`, `SPEAKER_01`, …) are added to every segment and, when alignment is enabled, every word.
+
+## Models
+
+| Model | Speakers | Notes |
+|---|---|---|
+| `mlx-community/Nemotron-3-Diarization` (default) | up to 8 | 10 ms resolution, streaming, ungated |
+| `mlx-community/diar_streaming_sortformer_4spk-v2.1-fp16` | up to 4 | NVIDIA Sortformer v2.1 |
+| `mlx-community/diar_sortformer_4spk-v1-fp32` | up to 4 | Sortformer v1 |
+
+Select a model with `--diarize_model`, and force a backend with `--diarize_backend {auto,mlx,pyannote}` (default `auto`). `auto` uses pyannote only for `pyannote/…` model names; everything else runs on MLX.
 
 ```bash
-whispermlx audio.mp3 --model large-v3 --diarize --hf_token YOUR_TOKEN --min_speakers 2 --max_speakers 4
+whispermlx audio.mp3 --diarize \
+  --diarize_model mlx-community/diar_streaming_sortformer_4spk-v2.1-fp16
 ```
+
+## Speaker count hints
+
+The MLX diarizer has no speaker-count hint input:
+
+- `--max_speakers N` keeps the N most active speakers (by total speech time) and drops the rest.
+- `--min_speakers` and `num_speakers` are ignored with a warning.
+
+Files with more than 8 speakers are capped by the model; use the [pyannote backend](#legacy-pyannote-backend) if you need more.
+
+```bash
+whispermlx audio.mp3 --diarize --max_speakers 4
+```
+
+## Speaker embeddings
+
+Request 256-d speaker embeddings alongside the diarization result with `return_embeddings=True`. On the default backend these come from an MLX WeSpeaker ResNet34 model (`mlx-community/wespeaker-voxceleb-resnet34-LM`), computed from the diarization segments and L2-normalized.
+
+```python
+from whispermlx.diarize_mlx import MLXDiarizationPipeline
+
+diarize_model = MLXDiarizationPipeline()
+diarize_df, embeddings = diarize_model("audio.mp3", return_embeddings=True)
+
+result = whispermlx.assign_word_speakers(diarize_df, result, speaker_embeddings=embeddings)
+
+# {"SPEAKER_00": [0.12, -0.34, ...], "SPEAKER_01": [...], ...}
+print(result.get("speaker_embeddings"))
+```
+
+Add the vectors to the JSON output from the CLI with `--speaker_embeddings`:
+
+```bash
+whispermlx audio.mp3 --model large-v3 --diarize --speaker_embeddings
+```
+
+<Note>
+  The MLX vectors are comparable to pyannote's WeSpeaker embeddings (same base model, cosine ≈ 0.99) but not byte-identical.
+</Note>
 
 ## Python API
 
-The full three-stage pipeline — transcribe, align, diarize — gives the best results. Alignment is recommended before diarization because word-level timestamps allow speaker assignment at word granularity.
-
 ```python
 import whispermlx
-from whispermlx.diarize import DiarizationPipeline, assign_word_speakers
+from whispermlx.diarize import assign_word_speakers
+from whispermlx.diarize_mlx import MLXDiarizationPipeline
 
 # Step 1: Transcribe
 model = whispermlx.load_model("large-v3", device="cpu")
@@ -57,66 +88,53 @@ result = whispermlx.align(
 )
 
 # Step 3: Diarize
-diarize_model = DiarizationPipeline(token="YOUR_HF_TOKEN", device="cpu")
+diarize_model = MLXDiarizationPipeline()
 diarize_segments = diarize_model("audio.mp3")
 
 # Step 4: Assign speakers to segments and words
 result = assign_word_speakers(diarize_segments, result)
 
-# Access results
 for segment in result["segments"]:
     speaker = segment.get("speaker", "UNKNOWN")
     print(f"[{speaker}] {segment['text']}")
 ```
 
-## Speaker count hints
-
-If you know the number of speakers in advance, pass `min_speakers` and/or `max_speakers` to improve accuracy:
-
-```python
-diarize_segments = diarize_model(
-    "audio.mp3",
-    min_speakers=2,
-    max_speakers=4,
-)
-```
-
-Pass `num_speakers` if you know the exact count:
-
-```python
-diarize_segments = diarize_model("audio.mp3", num_speakers=3)
-```
-
-## Speaker embeddings
-
-Request speaker embedding vectors alongside the diarization result using `return_embeddings=True`. The embeddings dictionary maps each speaker ID to a list of floats representing that speaker's voice profile:
-
-```python
-diarize_df, embeddings = diarize_model("audio.mp3", return_embeddings=True)
-
-result = assign_word_speakers(diarize_df, result, speaker_embeddings=embeddings)
-
-# Embeddings are stored on the result dict
-print(result.get("speaker_embeddings"))
-# {"SPEAKER_00": [0.12, -0.34, ...], "SPEAKER_01": [...], ...}
-```
-
-To include embeddings in the JSON output file via the CLI, add `--speaker_embeddings`:
-
-```bash
-whispermlx audio.mp3 --model large-v3 --diarize --hf_token YOUR_TOKEN --speaker_embeddings
-```
-
 ## Progress tracking
 
-Pass a `progress_callback` to `DiarizationPipeline.__call__()` to receive progress updates. The callback maps two internal pyannote steps — segmentation and embedding — into a monotonic 0–100 range:
+Pass a `progress_callback` to receive monotonic 0–100 updates. On the MLX backend progress is reported from the streaming diarizer, then `100.0` is sent once the final segments are merged:
 
 ```python
 def on_progress(pct: float):
     print(f"Diarization: {pct:.0f}%")
 
-diarize_segments = diarize_model("audio.mp3", progress_callback=on_progress)
+diarize_segments = MLXDiarizationPipeline()("audio.mp3", progress_callback=on_progress)
 ```
+
+## MLXDiarizationPipeline API
+
+```python
+class MLXDiarizationPipeline:
+    def __init__(
+        self,
+        model_name=None,          # "mlx-community/Nemotron-3-Diarization"
+        token=None,               # accepted for parity; unused
+        device=None,              # informational; MLX runs on the GPU
+        cache_dir=None,           # ignored; set HF_HOME for a custom cache
+        threshold=0.5,            # frame activation threshold
+    ): ...
+
+    def __call__(
+        self,
+        audio,                    # File path or numpy array
+        num_speakers=None,        # ignored with a warning
+        min_speakers=None,        # ignored with a warning
+        max_speakers=None,        # keep the N most active speakers
+        return_embeddings=False,  # 256-d MLX WeSpeaker vectors
+        progress_callback=None,   # Callable[[float], None]
+    ): ...
+```
+
+The returned DataFrame has the same columns as the pyannote backend: `segment`, `label`, `speaker`, `start`, `end`.
 
 ## How speaker assignment works
 
@@ -128,26 +146,50 @@ For every segment or word, it queries which diarization intervals overlap and pi
   Internally, `assign_word_speakers` uses a custom `IntervalTree` backed by a sorted array and binary search. This gives O(log n) query time per word, which is approximately 228× faster than a linear scan — a meaningful improvement for long recordings such as multi-hour podcasts or meetings.
 </Note>
 
-## DiarizationPipeline API
+## Legacy pyannote backend
+
+The pyannote pipeline remains available for unlimited speakers and pyannote-native embeddings. It requires the `[torch]` extra and a Hugging Face access token.
+
+```bash
+pip install "whispermlx[torch]"
+
+whispermlx audio.mp3 --model large-v3 --diarize \
+  --diarize_backend pyannote --hf_token YOUR_TOKEN
+```
+
+<Steps>
+  <Step title="Create a Hugging Face access token">
+    Go to [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) and create a token with at least **read** access.
+  </Step>
+  <Step title="Accept the model agreement">
+    Visit the [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) model page on Hugging Face and accept the usage agreement. You must be signed in.
+  </Step>
+  <Step title="Pass the token and backend">
+    Provide your token via `--hf_token` on the CLI or the `token` parameter on `DiarizationPipeline`, and select `--diarize_backend pyannote`.
+  </Step>
+</Steps>
+
+```python
+from whispermlx.diarize import DiarizationPipeline, assign_word_speakers
+
+diarize_model = DiarizationPipeline(token="YOUR_HF_TOKEN", device="cpu")
+diarize_segments = diarize_model(
+    "audio.mp3",
+    min_speakers=2,
+    max_speakers=4,
+    num_speakers=None,
+)
+result = assign_word_speakers(diarize_segments, result)
+```
 
 ```python
 class DiarizationPipeline:
     def __init__(
         self,
-        model_name=None,          # Defaults to "pyannote/speaker-diarization-community-1"
+        model_name=None,          # "pyannote/speaker-diarization-community-1"
         token=None,               # Hugging Face access token
         device="mps",             # torch device string or torch.device
         cache_dir=None,           # Optional local cache directory
-    ): ...
-
-    def __call__(
-        self,
-        audio,                    # File path or numpy array
-        num_speakers=None,        # Exact speaker count (optional)
-        min_speakers=None,        # Minimum speakers (optional)
-        max_speakers=None,        # Maximum speakers (optional)
-        return_embeddings=False,  # Return speaker embedding vectors
-        progress_callback=None,   # Callable[[float], None]
     ): ...
 ```
 
@@ -155,7 +197,7 @@ class DiarizationPipeline:
 
 ```python
 def assign_word_speakers(
-    diarize_df,            # DataFrame from DiarizationPipeline
+    diarize_df,            # DataFrame from either diarization pipeline
     transcript_result,     # TranscriptionResult or AlignedTranscriptionResult
     speaker_embeddings=None,  # Optional dict from return_embeddings=True
     fill_nearest=False,    # Assign nearest speaker when no overlap exists

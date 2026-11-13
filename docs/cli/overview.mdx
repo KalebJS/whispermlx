@@ -30,7 +30,7 @@ whispermlx audio.mp3 --model large-v3 --task translate
 ```
 
 ```bash With diarization
-whispermlx audio.mp3 --model large-v3 --diarize --hf_token YOUR_TOKEN
+whispermlx audio.mp3 --model large-v3 --diarize
 ```
 
 ```bash Custom output directory and format
@@ -65,7 +65,7 @@ whispermlx meeting.mp3 interview.m4a lecture.wav --model large-v3
 All common audio formats are supported — MP3, M4A, WAV, FLAC, and others that `ffmpeg` can decode.
 
 <Note>
-  MLX Whisper inference always runs on the Apple Silicon GPU automatically. The `--device` option only controls the device used for VAD, alignment, and diarization models.
+  MLX Whisper inference always runs on the Apple Silicon GPU automatically. The `--device` option only controls the legacy torch backends (pyannote VAD/diarization and the torch alignment fallback).
 </Note>
 
 ## Next steps

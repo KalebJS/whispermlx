@@ -9,19 +9,14 @@ requires-python = ">=3.10, <3.14"
 license = { text = "BSD-2-Clause" }
 
 dependencies = [
-    "mlx-audio>=0.5.0",
+    "mlx-audio>=0.6.0",
     "mlx-whisper>=0.4.0",
     "nltk>=3.9.1",
     "numpy>=2.1.0",
     "omegaconf>=2.3.0",
     "pandas>=2.2.3",
-    "pyannote-audio>=4.0.0",
     "huggingface-hub>=0.28.1",
     "tqdm>=4.0.0",
-    "torch~=2.8.0",
-    "torchaudio~=2.8.0",
-    "torchvision~=0.23.0",
-    "transformers>=4.48.0",
 ]
 
 
@@ -31,6 +26,15 @@ whispermlx = "whispermlx.__main__:cli"
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-cov>=5.0", "pytest-mock>=3.14"]
 fast = ["numba>=0.68.0"]
+# Legacy torch backends: pyannote VAD/diarization, torch Silero VAD, and the
+# wav2vec2 alignment fallback for checkpoints without safetensors weights.
+torch = [
+    "pyannote-audio>=4.0.0",
+    "torch~=2.8.0",
+    "torchaudio~=2.8.0",
+    "torchvision~=0.23.0",
+    "transformers>=4.48.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

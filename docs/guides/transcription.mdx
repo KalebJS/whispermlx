@@ -40,7 +40,7 @@ for segment in result["segments"]:
     print(f"[{segment['start']:.2f} --> {segment['end']:.2f}] {segment['text']}")
 ```
 
-The `device` parameter controls where the VAD model runs. MLX Whisper inference always uses the Apple Silicon GPU automatically — you do not need to configure it.
+The `device` parameter controls only the legacy torch backends (pyannote VAD/diarization and the torch alignment fallback). The default MLX VAD, alignment, diarization, and Whisper inference always use the Apple Silicon GPU — you do not need to configure them.
 
 ## Available models
 

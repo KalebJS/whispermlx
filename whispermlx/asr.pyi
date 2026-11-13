@@ -49,6 +49,7 @@ def load_model(
     vad_model: Vad | None = ...,
     vad_method: str | None = ...,
     vad_options: dict | None = ...,
+    vad_model_name: str | None = ...,
     model: object = ...,
     task: str = ...,
     download_root: str | None = ...,

@@ -12,8 +12,7 @@ from whispermlx.log_utils import get_logger
 from whispermlx.schema import ProgressCallback
 from whispermlx.schema import SingleSegment
 from whispermlx.schema import TranscriptionResult
-from whispermlx.vads import Pyannote
-from whispermlx.vads import Silero
+from whispermlx.vads import MLXSilero
 from whispermlx.vads import Vad
 
 logger = get_logger(__name__)
@@ -165,6 +164,8 @@ class MLXWhisperPipeline:
             waveform = self.vad_model.preprocess_audio(audio)
             merge_chunks = self.vad_model.merge_chunks
         else:
+            from whispermlx.vads import Pyannote
+
             waveform = Pyannote.preprocess_audio(audio)
             merge_chunks = Pyannote.merge_chunks
 
@@ -275,8 +276,9 @@ def load_model(
     asr_options: dict | None = None,
     language: str | None = None,
     vad_model: Vad | None = None,
-    vad_method: str | None = "pyannote",
+    vad_method: str | None = "mlx-silero",
     vad_options: dict | None = None,
+    vad_model_name: str | None = None,
     model=None,
     task: str = "transcribe",
     download_root: str | None = None,
@@ -296,8 +298,11 @@ def load_model(
         asr_options: Dict of ASR options; only "initial_prompt" and "hotwords" are used.
         language: Language code, or None for auto-detection.
         vad_model: Pre-instantiated VAD model (overrides vad_method).
-        vad_method: "pyannote" or "silero".
+        vad_method: "mlx-silero" (default), "pyannote", or "silero". The torch
+            backends require the optional [torch] extra.
         vad_options: VAD configuration overrides.
+        vad_model_name: Hugging Face repo ID or local directory for the MLX
+            Silero VAD model (defaults to mlx-community/silero-vad-v6).
         model: Kept for API compatibility, ignored.
         task: "transcribe" or "translate".
         download_root: Kept for API compatibility, ignored (HF cache used).
@@ -324,16 +329,19 @@ def load_model(
     if vad_model is not None:
         logger.info("Using manually assigned vad_model.")
         resolved_vad = vad_model
-    else:
-        if vad_method == "silero":
-            resolved_vad = Silero(device=device, **default_vad_options)
-        elif vad_method == "pyannote":
-            import torch
+    elif vad_method in ("mlx-silero", "mlx_silero"):
+        resolved_vad = MLXSilero(**default_vad_options, model_name=vad_model_name)
+    elif vad_method == "silero":
+        from whispermlx.vads import Silero
 
-            device_vad = f"cuda:{device_index}" if device == "cuda" else device
-            resolved_vad = Pyannote(torch.device(device_vad), token=None, **default_vad_options)
-        else:
-            raise ValueError(f"Invalid vad_method: {vad_method}")
+        resolved_vad = Silero(device=device, **default_vad_options)
+    elif vad_method == "pyannote":
+        from whispermlx.vads import Pyannote
+
+        device_vad = f"cuda:{device_index}" if device == "cuda" else device
+        resolved_vad = Pyannote(device_vad, token=None, **default_vad_options)
+    else:
+        raise ValueError(f"Invalid vad_method: {vad_method}")
 
     return MLXWhisperPipeline(
         model_path=model_path,

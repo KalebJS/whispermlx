@@ -1,6 +1,6 @@
 """Tests for whispermlx/audio.py."""
 
-import subprocess
+import subprocess  # nosec B404
 
 import numpy as np
 import pytest

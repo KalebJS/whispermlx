@@ -15,7 +15,7 @@ Audio → VAD → MLX Whisper (ASR) → Alignment → Diarization → Output
 
     Silence, noise, and non-speech regions are excluded before any transcription happens. This prevents Whisper from hallucinating text on silent sections and reduces the total amount of audio that needs to be processed.
 
-    Adjacent VAD segments are merged into chunks up to `chunk_size` seconds (default: 30 s) before being sent to Whisper. Two VAD backends are available: **pyannote** (default) and **silero**. See [Voice Activity Detection](/concepts/vad) for details.
+    Adjacent VAD segments are merged into chunks up to `chunk_size` seconds (default: 30 s) before being sent to Whisper. The default VAD backend is **MLX Silero**; **pyannote** and torch **silero** remain available through the `[torch]` extra. See [Voice Activity Detection](/concepts/vad) for details.
   </Step>
   <Step title="Stage 2 — ASR with MLX Whisper">
     Each merged VAD chunk is transcribed independently by `mlx_whisper.transcribe()`. The `MLXWhisperPipeline` class iterates over the chunks, extracts the corresponding audio slice, calls the model, and collects the resulting text and timing into a list of `SingleSegment` objects.
@@ -64,7 +64,7 @@ Audio → VAD → MLX Whisper (ASR) → Alignment → Diarization → Output
     ```
   </Step>
   <Step title="Stage 4 — Diarization (optional)">
-    When `--diarize` is enabled, the `DiarizationPipeline` class uses pyannote to identify who is speaking at each moment in the audio. The default model is `pyannote/speaker-diarization-community-1`.
+    When `--diarize` is enabled, the diarization pipeline identifies who is speaking at each moment in the audio. The default is the MLX backend with `mlx-community/Nemotron-3-Diarization`; `--speaker_embeddings` adds 256-d MLX WeSpeaker vectors. The pyannote pipeline remains available with `--diarize_backend pyannote` (requires `whispermlx[torch]`).
 
     Speaker labels are then assigned to each word and segment by `assign_word_speakers()`. This function builds an `IntervalTree` from the diarization output — a sorted array with binary search — giving O(log n) speaker lookup instead of O(n) linear scan. For long-form content such as multi-hour podcasts, this provides a roughly 228x speedup over a naive scan.
 
@@ -91,8 +91,8 @@ result = align(result["segments"], align_model, ...)
 del align_model
 gc.collect()  # Unload alignment model before loading diarization model
 
-# Stage 4: Diarization
-diarize_model = DiarizationPipeline(...)
+# Stage 4: Diarization (MLX by default)
+diarize_model = MLXDiarizationPipeline(...)
 ```
 
 ## Data flow summary

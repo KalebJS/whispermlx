@@ -22,7 +22,7 @@ class Silero(Vad):
         self.vad_onset = kwargs["vad_onset"]
         self.chunk_size = kwargs["chunk_size"]
         self.device = torch.device(kwargs.get("device", "mps"))
-        self.vad_pipeline, vad_utils = torch.hub.load(
+        self.vad_pipeline, vad_utils = torch.hub.load(  # nosec B614
             repo_or_dir="snakers4/silero-vad",
             model="silero_vad",
             force_reload=False,

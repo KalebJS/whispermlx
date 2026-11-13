@@ -36,7 +36,7 @@ Loads a wav2vec2 alignment model for the given language. Returns a `(model, meta
 </ParamField>
 
 <ParamField path="backend" type="string" default="auto">
-  Which runtime runs the wav2vec2 encoder. `"auto"` uses the MLX backend and falls back to torch for checkpoints that ship only `.bin` weights. `"mlx"` raises `UnsupportedCheckpointError` for those checkpoints. `"torch"` always uses the torchaudio / Hugging Face path.
+  Which runtime runs the wav2vec2 encoder. `"auto"` uses the MLX backend and falls back to torch for checkpoints that ship only `.bin` weights (the fallback requires the `[torch]` extra). `"mlx"` raises `UnsupportedCheckpointError` for those checkpoints. `"torch"` always uses the torchaudio / Hugging Face path and fails with an install hint if `[torch]` is missing.
 </ParamField>
 
 ### Returns

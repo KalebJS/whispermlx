@@ -13,7 +13,7 @@ All options for the `whispermlx` command are listed below, grouped by function. 
 | `--model` | string | `small` | Whisper model name. Accepts a short name (e.g. `large-v3`) or a full Hugging Face repo ID (e.g. `mlx-community/whisper-large-v3-turbo`). |
 | `--task` | `transcribe` \| `translate` | `transcribe` | Whether to transcribe in the source language or translate to English. |
 | `--language` | string | auto-detect | Language spoken in the audio. Accepts a language code (e.g. `en`) or name (e.g. `English`). Leave unset to auto-detect. |
-| `--device` | string | `mps` | Device for VAD, alignment, and diarization models. MLX Whisper inference always uses Apple Silicon GPU regardless of this setting. |
+| `--device` | string | `mps` | Device for the legacy torch backends (pyannote VAD/diarization, torch alignment fallback). MLX VAD, alignment, diarization, and Whisper inference always use the Apple Silicon GPU. |
 | `--batch_size` | int | `8` | Batch size for inference. |
 | `--compute_type` | `default` \| `float16` \| `float32` \| `int8` | `default` | Compute type for inference. Accepted for API compatibility but ignored by MLX — MLX manages its own precision. |
 | `--output_dir` / `-o` | string | `.` | Directory to write output files to. |
@@ -52,9 +52,10 @@ All options for the `whispermlx` command are listed below, grouped by function. 
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
-| `--vad_method` | `pyannote` \| `silero` | `pyannote` | VAD backend to use for detecting speech segments. |
+| `--vad_method` | `mlx-silero` \| `pyannote` \| `silero` | `mlx-silero` | VAD backend. `mlx-silero` runs on MLX with no torch dependency; `pyannote` and `silero` require the `[torch]` extra. |
+| `--vad_model` | string | `mlx-community/silero-vad-v6` | Hugging Face repo ID or local directory for the MLX Silero VAD model. |
 | `--vad_onset` | float | `0.500` | Onset threshold for VAD. Reduce if speech is not being detected. |
-| `--vad_offset` | float | `0.363` | Offset threshold for VAD. Reduce if speech segments are being cut off. |
+| `--vad_offset` | float | `0.363` | Offset threshold for the pyannote backend. Unused by Silero, which has a single threshold. |
 | `--chunk_size` | int | `30` | Maximum chunk size in seconds for merging VAD segments before passing to Whisper. Reduce if chunks are too long. |
 
 ## Diarization options
@@ -62,20 +63,28 @@ All options for the `whispermlx` command are listed below, grouped by function. 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
 | `--diarize` | flag | — | Enable speaker diarization. Assigns a speaker label to each segment and word. |
-| `--min_speakers` | int | — | Minimum number of speakers expected in the audio. |
-| `--max_speakers` | int | — | Maximum number of speakers expected in the audio. |
-| `--diarize_model` | string | `pyannote/speaker-diarization-community-1` | Hugging Face model ID for the speaker diarization pipeline. |
-| `--speaker_embeddings` | flag | — | Include speaker embedding vectors in JSON output. Only meaningful when `--diarize` is set. |
-| `--hf_token` | string | — | Hugging Face access token. Required for diarization — the pyannote model is gated. |
-
-<Warning>
-  Diarization requires a [Hugging Face access token](https://huggingface.co/settings/tokens) and prior acceptance of the [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) model agreement. Omitting `--hf_token` when `--diarize` is set will cause an error.
-</Warning>
+| `--diarize_backend` | `auto` \| `mlx` \| `pyannote` | `auto` | `auto` uses the MLX backend unless the model name starts with `pyannote/` (or a local MLX `config.json` identifies it). `pyannote` requires the `[torch]` extra. |
+| `--min_speakers` | int | — | Minimum number of speakers. The MLX backend ignores this with a warning. |
+| `--max_speakers` | int | — | Maximum number of speakers. The MLX backend keeps the N most active speakers. |
+| `--diarize_model` | string | `mlx-community/Nemotron-3-Diarization` | Hugging Face model ID or local directory for the diarization pipeline. Sortformer v2.1 is also accepted. |
+| `--speaker_embeddings` | flag | — | Include speaker embedding vectors in JSON output. Only meaningful when `--diarize` is set. On the default backend these are 256-d MLX WeSpeaker vectors. |
+| `--hf_token` | string | — | Hugging Face access token. Only read by the pyannote diarization backend, whose model is gated. |
 
 ```bash
-# Full diarization example
-whispermlx audio.mp3 --model large-v3 --diarize --hf_token hf_xxxx --min_speakers 2 --max_speakers 4
+# Default MLX diarization — no token required
+whispermlx audio.mp3 --model large-v3 --diarize --speaker_embeddings
+
+# Cap the speaker count
+whispermlx audio.mp3 --model large-v3 --diarize --max_speakers 4
+
+# Legacy pyannote backend (requires whispermlx[torch] and a token)
+whispermlx audio.mp3 --model large-v3 --diarize \
+  --diarize_backend pyannote --hf_token hf_xxxx
 ```
+
+<Warning>
+  The MLX diarizer supports up to 8 speakers per file. Use `--diarize_backend pyannote` (with the `[torch]` extra, an access token, and acceptance of the [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) agreement) if you need more.
+</Warning>
 
 ## Inference options
 

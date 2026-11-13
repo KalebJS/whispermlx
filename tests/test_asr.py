@@ -530,8 +530,33 @@ SAMPLE_RATE = 16000
 
 
 class TestLoadModel:
+    def test_default_vad_method_selects_mlx_silero(self, mocker):
+        mock_mlx_silero = mocker.patch("whispermlx.asr.MLXSilero")
+        mock_mlx_silero.return_value = _MockVad()
+        from whispermlx.asr import load_model
+
+        pipeline = load_model("tiny", device="cpu")
+        mock_mlx_silero.assert_called_once()
+        assert isinstance(pipeline, MLXWhisperPipeline)
+
+    def test_vad_model_name_forwarded(self, mocker):
+        mock_mlx_silero = mocker.patch("whispermlx.asr.MLXSilero")
+        mock_mlx_silero.return_value = _MockVad()
+        from whispermlx.asr import load_model
+
+        load_model("tiny", device="cpu", vad_model_name="org/custom-vad")
+        assert mock_mlx_silero.call_args.kwargs["model_name"] == "org/custom-vad"
+
+    def test_mlx_silero_alias_accepted(self, mocker):
+        mock_mlx_silero = mocker.patch("whispermlx.asr.MLXSilero")
+        mock_mlx_silero.return_value = _MockVad()
+        from whispermlx.asr import load_model
+
+        load_model("tiny", device="cpu", vad_method="mlx_silero")
+        mock_mlx_silero.assert_called_once()
+
     def test_silero_vad_selected(self, mocker):
-        mock_silero = mocker.patch("whispermlx.asr.Silero")
+        mock_silero = mocker.patch("whispermlx.vads.silero.Silero")
         mock_silero.return_value = _MockVad()
         from whispermlx.asr import load_model
 
@@ -540,7 +565,7 @@ class TestLoadModel:
         assert isinstance(pipeline, MLXWhisperPipeline)
 
     def test_pyannote_vad_selected(self, mocker):
-        mock_pyannote = mocker.patch("whispermlx.asr.Pyannote")
+        mock_pyannote = mocker.patch("whispermlx.vads.pyannote.Pyannote")
         mock_pyannote.return_value = _MockVad()
         from whispermlx.asr import load_model
 
@@ -549,12 +574,14 @@ class TestLoadModel:
         assert isinstance(pipeline, MLXWhisperPipeline)
 
     def test_manual_vad_model_skips_constructor(self, mocker):
-        mock_silero = mocker.patch("whispermlx.asr.Silero")
-        mock_pyannote = mocker.patch("whispermlx.asr.Pyannote")
+        mock_mlx_silero = mocker.patch("whispermlx.asr.MLXSilero")
+        mock_silero = mocker.patch("whispermlx.vads.silero.Silero")
+        mock_pyannote = mocker.patch("whispermlx.vads.pyannote.Pyannote")
         manual_vad = _MockVad()
         from whispermlx.asr import load_model
 
         pipeline = load_model("tiny", device="cpu", vad_model=manual_vad)
+        mock_mlx_silero.assert_not_called()
         mock_silero.assert_not_called()
         mock_pyannote.assert_not_called()
         assert pipeline.vad_model is manual_vad
@@ -566,7 +593,7 @@ class TestLoadModel:
             load_model("tiny", device="cpu", vad_method="unknown")
 
     def test_initial_prompt_forwarded(self, mocker):
-        mocker.patch("whispermlx.asr.Silero").return_value = _MockVad()
+        mocker.patch("whispermlx.vads.silero.Silero").return_value = _MockVad()
         from whispermlx.asr import load_model
 
         pipeline = load_model(
@@ -578,7 +605,7 @@ class TestLoadModel:
         assert pipeline.initial_prompt == "hello world"
 
     def test_hotwords_forwarded(self, mocker):
-        mocker.patch("whispermlx.asr.Silero").return_value = _MockVad()
+        mocker.patch("whispermlx.vads.silero.Silero").return_value = _MockVad()
         from whispermlx.asr import load_model
 
         pipeline = load_model(
@@ -590,7 +617,7 @@ class TestLoadModel:
         assert pipeline.hotwords == "Kaleb, whispermlx"
 
     def test_blank_hotwords_normalized_to_none(self, mocker):
-        mocker.patch("whispermlx.asr.Silero").return_value = _MockVad()
+        mocker.patch("whispermlx.vads.silero.Silero").return_value = _MockVad()
         from whispermlx.asr import load_model
 
         pipeline = load_model(
@@ -602,7 +629,7 @@ class TestLoadModel:
         assert pipeline.hotwords is None
 
     def test_hotwords_list_joined_to_string(self, mocker):
-        mocker.patch("whispermlx.asr.Silero").return_value = _MockVad()
+        mocker.patch("whispermlx.vads.silero.Silero").return_value = _MockVad()
         from whispermlx.asr import load_model
 
         pipeline = load_model(
@@ -614,14 +641,14 @@ class TestLoadModel:
         assert pipeline.hotwords == "Kaleb whispermlx"
 
     def test_default_hotwords_none(self, mocker):
-        mocker.patch("whispermlx.asr.Silero").return_value = _MockVad()
+        mocker.patch("whispermlx.vads.silero.Silero").return_value = _MockVad()
         from whispermlx.asr import load_model
 
         pipeline = load_model("tiny", device="cpu", vad_method="silero")
         assert pipeline.hotwords is None
 
     def test_vad_options_override_defaults(self, mocker):
-        mocker.patch("whispermlx.asr.Silero").return_value = _MockVad()
+        mocker.patch("whispermlx.vads.silero.Silero").return_value = _MockVad()
         from whispermlx.asr import load_model
 
         pipeline = load_model(
@@ -633,7 +660,7 @@ class TestLoadModel:
         assert pipeline._vad_params["chunk_size"] == 15
 
     def test_default_vad_options_present(self, mocker):
-        mocker.patch("whispermlx.asr.Silero").return_value = _MockVad()
+        mocker.patch("whispermlx.vads.silero.Silero").return_value = _MockVad()
         from whispermlx.asr import load_model
 
         pipeline = load_model("tiny", device="cpu", vad_method="silero")
@@ -642,14 +669,14 @@ class TestLoadModel:
         assert pipeline._vad_params["chunk_size"] == 30
 
     def test_model_path_resolved(self, mocker):
-        mocker.patch("whispermlx.asr.Silero").return_value = _MockVad()
+        mocker.patch("whispermlx.vads.silero.Silero").return_value = _MockVad()
         from whispermlx.asr import load_model
 
         pipeline = load_model("large-v3", device="cpu", vad_method="silero")
         assert pipeline.model_path == "mlx-community/whisper-large-v3-mlx"
 
     def test_language_forwarded(self, mocker):
-        mocker.patch("whispermlx.asr.Silero").return_value = _MockVad()
+        mocker.patch("whispermlx.vads.silero.Silero").return_value = _MockVad()
         from whispermlx.asr import load_model
 
         pipeline = load_model("tiny", device="cpu", vad_method="silero", language="fr")

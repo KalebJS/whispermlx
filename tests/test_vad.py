@@ -331,3 +331,121 @@ class TestPyannotePreprocessAudio:
         audio = np.ones(1000, dtype=np.float64)
         result = Pyannote.preprocess_audio(audio)
         assert result.dtype == torch.float64
+
+
+# ── MLX Silero ────────────────────────────────────────────────────────────────
+
+
+class _FakeMLXSileroModel:
+    def __init__(self, timestamps=None):
+        self.timestamps = timestamps or []
+        self.calls = []
+
+    def get_speech_timestamps(self, audio, **kwargs):
+        self.calls.append((audio, kwargs))
+        return self.timestamps
+
+
+class TestMLXSilero:
+    @pytest.fixture
+    def mlx_silero(self, monkeypatch):
+        model = _FakeMLXSileroModel()
+        monkeypatch.setattr("whispermlx.vads.mlx_silero._load_vad", lambda name: model)
+
+        from whispermlx.vads.mlx_silero import MLXSilero
+
+        instance = MLXSilero(vad_onset=0.5, chunk_size=30, model_name="org/vad")
+        return instance, model
+
+    def test_default_model_name(self, monkeypatch):
+        monkeypatch.setattr(
+            "whispermlx.vads.mlx_silero._load_vad", lambda name: _FakeMLXSileroModel()
+        )
+        from whispermlx.vads.mlx_silero import DEFAULT_VAD_MODEL
+        from whispermlx.vads.mlx_silero import MLXSilero
+
+        instance = MLXSilero(vad_onset=0.5)
+        assert instance.model_name == DEFAULT_VAD_MODEL
+        assert DEFAULT_VAD_MODEL == "mlx-community/silero-vad-v6"
+
+    def test_custom_model_name_loaded(self, mlx_silero):
+        instance, model = mlx_silero
+        assert instance.model_name == "org/vad"
+        assert instance.model is model
+
+    def test_wrong_sample_rate_raises(self, mlx_silero):
+        instance, _ = mlx_silero
+        audio = {"waveform": torch.zeros(1, 16000), "sample_rate": 8000}
+        with pytest.raises(ValueError, match="16000"):
+            instance(audio)
+
+    def test_timestamps_converted_to_segments(self, mlx_silero):
+        import numpy as np
+
+        instance, model = mlx_silero
+        model.timestamps = [{"start": 1.0, "end": 2.0}]
+        result = instance({"waveform": np.zeros(32000, dtype=np.float32), "sample_rate": 16000})
+        assert len(result) == 1
+        assert result[0].start == pytest.approx(1.0)
+        assert result[0].end == pytest.approx(2.0)
+        assert result[0].speaker == "UNKNOWN"
+
+    def test_onset_forwarded(self, mlx_silero):
+        import numpy as np
+
+        instance, model = mlx_silero
+        instance({"waveform": np.zeros(16000, dtype=np.float32), "sample_rate": 16000})
+        audio, kwargs = model.calls[-1]
+        assert kwargs["threshold"] == pytest.approx(0.5)
+        assert kwargs["return_seconds"] is True
+        assert kwargs["sample_rate"] == 16000
+
+    def test_empty_timestamps_returns_empty_list(self, mlx_silero):
+        import numpy as np
+
+        instance, _ = mlx_silero
+        result = instance({"waveform": np.zeros(16000, dtype=np.float32), "sample_rate": 16000})
+        assert result == []
+
+    def test_merge_chunks_empty_list(self):
+        from whispermlx.vads.mlx_silero import MLXSilero
+
+        assert MLXSilero.merge_chunks([], chunk_size=30, onset=0.5, offset=0.3) == []
+
+    def test_merge_chunks_delegates(self):
+        from whispermlx.vads.mlx_silero import MLXSilero
+
+        result = MLXSilero.merge_chunks([_Seg(0.0, 5.0)], chunk_size=30, onset=0.5, offset=0.3)
+        assert len(result) == 1
+        assert result[0]["start"] == 0.0
+
+    def test_preprocess_numpy(self):
+        import numpy as np
+
+        from whispermlx.vads.mlx_silero import MLXSilero
+
+        result = MLXSilero.preprocess_audio(np.zeros((2, 16000), dtype=np.float64))
+        assert isinstance(result, np.ndarray)
+        assert result.dtype == np.float32
+        assert result.ndim == 1
+
+    def test_preprocess_torch_tensor(self):
+        import numpy as np
+
+        from whispermlx.vads.mlx_silero import MLXSilero
+
+        result = MLXSilero.preprocess_audio(torch.zeros(1, 16000, dtype=torch.float64))
+        assert isinstance(result, np.ndarray)
+        assert result.dtype == np.float32
+        assert result.ndim == 1
+
+    def test_preprocess_mlx_array(self, mlx_silero):
+        import mlx.core as mx
+        import numpy as np
+
+        from whispermlx.vads.mlx_silero import MLXSilero
+
+        result = MLXSilero.preprocess_audio(mx.zeros((1, 16000), dtype=mx.float32))
+        assert isinstance(result, np.ndarray)
+        assert result.dtype == np.float32
+        assert result.ndim == 1

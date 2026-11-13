@@ -12,8 +12,10 @@ A fork of [WhisperX](https://github.com/m-bain/whisperX) with the inference back
 
 - ⚡️ MLX inference — runs on Apple Silicon GPU via unified memory
 - 🎯 Word-level timestamps via wav2vec2 forced alignment
-- 👥 Speaker diarization via [pyannote-audio](https://github.com/pyannote/pyannote-audio)
-- 🗣️ VAD preprocessing via pyannote or silero
+- 👥 Speaker diarization via MLX ([Nemotron-3](https://huggingface.co/mlx-community/Nemotron-3-Diarization) / Sortformer) — no Hugging Face token required
+- 🗣️ VAD via MLX Silero (`mlx-community/silero-vad-v6`)
+- 🎙️ 256-d speaker embeddings via MLX WeSpeaker
+- 🧩 Pyannote VAD/diarization and the torch alignment fallback stay available through the optional `[torch]` extra
 
 ## Installation
 
@@ -35,8 +37,15 @@ uv add whispermlx
 # Auto-downloads mlx-community/whisper-large-v3-mlx on first run
 whispermlx audio.mp3 --model large-v3
 
-# With speaker diarization
-whispermlx audio.mp3 --model large-v3 --diarize --hf_token YOUR_TOKEN
+# With speaker diarization (no token needed — runs on MLX)
+whispermlx audio.mp3 --model large-v3 --diarize
+
+# Include 256-d speaker embeddings in the JSON output
+whispermlx audio.mp3 --model large-v3 --diarize --speaker_embeddings
+
+# Legacy pyannote backend (requires the [torch] extra and an HF token)
+whispermlx audio.mp3 --model large-v3 --diarize \
+  --diarize_backend pyannote --hf_token YOUR_TOKEN
 
 # Use any mlx-community model directly
 whispermlx audio.mp3 --model mlx-community/whisper-large-v3-turbo
@@ -55,8 +64,8 @@ pip install "whispermlx[fast]"
 Alignment uses dynamic programming over the wav2vec2 emissions, a Python loop that dominates
 long-audio alignment time. With [Numba](https://numba.pydata.org/) installed, whispermlx
 automatically JIT-compiles the trellis and backtrack loops (up to ~100× faster in our
-testing, with bit-identical results). Without Numba it silently falls back to native
-PyTorch — zero configuration either way.
+testing, with bit-identical results). Without Numba it silently falls back to pure
+NumPy — zero configuration either way.
 
 ### Python
 
@@ -72,11 +81,15 @@ print(result["segments"])
 model_a, metadata = whispermlx.load_align_model(language_code=result["language"], device="cpu")
 result = whispermlx.align(result["segments"], model_a, metadata, "audio.mp3", device="cpu")
 
-# With diarization
-from whispermlx.diarize import DiarizationPipeline
-diarize_model = DiarizationPipeline(token="YOUR_HF_TOKEN", device="cpu")
+# With diarization (no token needed on the default MLX backend)
+from whispermlx.diarize_mlx import MLXDiarizationPipeline
+diarize_model = MLXDiarizationPipeline()
 diarize_segments = diarize_model("audio.mp3")
 result = whispermlx.assign_word_speakers(diarize_segments, result)
+
+# Legacy pyannote backend (requires whispermlx[torch])
+from whispermlx.diarize import DiarizationPipeline
+diarize_model = DiarizationPipeline(token="YOUR_HF_TOKEN", device="cpu")
 ```
 
 ## Model Names
@@ -89,17 +102,26 @@ Short names are automatically mapped to their `mlx-community` equivalents. Full 
 | `large-v3` | `mlx-community/whisper-large-v3-mlx` |
 | `large-v3-turbo` / `turbo` | `mlx-community/whisper-large-v3-turbo` |
 
+Other stages default to:
+
+| Stage | HF repo |
+|---|---|
+| VAD | `mlx-community/silero-vad-v6` |
+| Diarization | `mlx-community/Nemotron-3-Diarization` |
+| Speaker embeddings | `mlx-community/wespeaker-voxceleb-resnet34-LM` |
+
 ## Comparison with WhisperX
 
-whispermlx tracks upstream [WhisperX](https://github.com/m-bain/whisperX)'s pipeline and API, with the inference backend swapped to MLX. Everything downstream of ASR (alignment, diarization, output formats) is unchanged.
+whispermlx tracks upstream [WhisperX](https://github.com/m-bain/whisperX)'s pipeline and API, with the inference backend swapped to MLX and every default stage (VAD, alignment, diarization, embeddings) running on MLX.
 
 ### Feature parity
 
 | Feature | WhisperX | whispermlx | Notes |
 |---|---|---|---|
-| VAD preprocessing | ✅ pyannote / silero | ✅ pyannote / silero | Identical |
+| VAD preprocessing | ✅ pyannote / silero | ✅ MLX Silero (default) / pyannote / silero | Default is MLX; torch backends via `[torch]` |
 | Word-level timestamps | ✅ wav2vec2 alignment | ✅ wav2vec2 alignment | Identical; adds Indonesian (`id`) model |
-| Speaker diarization | ✅ pyannote-audio | ✅ pyannote-audio | Identical |
+| Speaker diarization | ✅ pyannote-audio | ✅ MLX Nemotron-3 / Sortformer (default) / pyannote | No token on the default backend |
+| Speaker embeddings | ✅ pyannote WeSpeaker | ✅ MLX WeSpeaker ResNet34 | 256-d, L2-normalized |
 | Output formats | srt, vtt, txt, tsv, json, aud | srt, vtt, txt, tsv, json, aud | Identical |
 | CLI flags | Full set | Full set | Identical; adds `--log-level` |
 | Python API | `load_model`, `transcribe`, `align`, `assign_word_speakers` | Same signatures | Drop-in compatible |
@@ -122,19 +144,31 @@ whispermlx tracks upstream [WhisperX](https://github.com/m-bain/whisperX)'s pipe
 | Purpose | WhisperX | whispermlx |
 |---|---|---|
 | ASR backend | ctranslate2 + faster-whisper | mlx-whisper |
-| Alignment | transformers (wav2vec2) | transformers (wav2vec2) |
-| VAD + diarization | pyannote-audio | pyannote-audio |
-| Torch | CUDA/CPU wheels | CPU wheels only |
-| torchaudio | required | Required (CPU wheels); falls back to Hugging Face checkpoints if torchaudio is unusable |
-| Extra | triton, torchcodec | tqdm; optional `numba` via `[fast]` |
+| Alignment | transformers (wav2vec2) | MLX wav2vec2, torch fallback via `[torch]` |
+| VAD | pyannote-audio | MLX Silero (`mlx-audio`) |
+| Diarization | pyannote-audio | MLX Nemotron-3 / Sortformer (`mlx-audio`) |
+| Speaker embeddings | pyannote WeSpeaker (torch) | MLX WeSpeaker ResNet34 |
+| Torch | Required | Only for the legacy backends (`whispermlx[torch]`); the default path never imports it |
+| Extra | triton, torchcodec | tqdm; optional `numba` via `[fast]`, legacy torch stack via `[torch]` |
 
 ## Speaker Diarization
 
-Requires a [Hugging Face access token](https://huggingface.co/settings/tokens) and acceptance of the [pyannote speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) model agreement.
+The default backend runs entirely on MLX with `mlx-community/Nemotron-3-Diarization` and needs **no Hugging Face token**. It supports up to 8 speakers per file; `--max_speakers` keeps the N most active speakers.
+
+```bash
+whispermlx audio.mp3 --model large-v3 --diarize --speaker_embeddings
+```
+
+The legacy pyannote pipeline is still available if you need more than 8 speakers or pyannote's embeddings. Install the extra, accept the [pyannote speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) model agreement, and pass a token:
+
+```bash
+pip install "whispermlx[torch]"
+whispermlx audio.mp3 --diarize --diarize_backend pyannote --hf_token YOUR_TOKEN
+```
 
 ## Acknowledgements
 
-Built on top of [WhisperX](https://github.com/m-bain/whisperX) by Max Bain et al., [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper), [pyannote-audio](https://github.com/pyannote/pyannote-audio), and [OpenAI Whisper](https://github.com/openai/whisper).
+Built on top of [WhisperX](https://github.com/m-bain/whisperX) by Max Bain et al., [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper), [mlx-audio](https://github.com/Blaizzy/mlx-audio), [WeSpeaker](https://github.com/wenet-e2e/wespeaker), [pyannote-audio](https://github.com/pyannote/pyannote-audio), and [OpenAI Whisper](https://github.com/openai/whisper).
 
 ```bibtex
 @article{bain2022whisperx,

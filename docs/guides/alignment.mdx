@@ -19,9 +19,9 @@ Some Hugging Face repos still publish only pickle (`.bin`) weights. For those, t
 
 | Value | Behaviour |
 |---|---|
-| `auto` (default) | Use MLX; fall back to torch when a checkpoint has no safetensors |
+| `auto` (default) | Use MLX; fall back to torch when a checkpoint has no safetensors (requires `[torch]`) |
 | `mlx` | Use MLX only; raise `UnsupportedCheckpointError` for pickle-only repos |
-| `torch` | Always use the torchaudio / Hugging Face path (previous behaviour) |
+| `torch` | Always use the torchaudio / Hugging Face path (requires `[torch]`) |
 
 ```bash
 # force the MLX backend and fail loudly on unsupported checkpoints

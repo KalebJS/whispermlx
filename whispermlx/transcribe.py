@@ -1,7 +1,9 @@
 import argparse
 import gc
+import json
 import os
 import warnings
+from pathlib import Path
 
 import numpy as np
 
@@ -9,8 +11,9 @@ from whispermlx.alignment import align
 from whispermlx.alignment import load_align_model
 from whispermlx.asr import load_model
 from whispermlx.audio import load_audio
-from whispermlx.diarize import DiarizationPipeline
 from whispermlx.diarize import assign_word_speakers
+from whispermlx.diarize_mlx import DEFAULT_DIARIZE_MODEL
+from whispermlx.diarize_mlx import MLXDiarizationPipeline
 from whispermlx.log_utils import get_logger
 from whispermlx.schema import AlignedTranscriptionResult
 from whispermlx.schema import TranscriptionResult
@@ -19,6 +22,28 @@ from whispermlx.utils import TO_LANGUAGE_CODE
 from whispermlx.utils import get_writer
 
 logger = get_logger(__name__)
+
+
+def _resolve_diarize_backend(model_name: str | None, backend: str) -> str:
+    """Resolve ``auto`` to either the MLX or pyannote diarization backend."""
+    if backend not in ("auto", "mlx", "pyannote"):
+        raise ValueError(f"Unknown diarize backend: {backend!r} (expected auto, mlx, pyannote)")
+    if backend != "auto":
+        return backend
+
+    name = model_name or DEFAULT_DIARIZE_MODEL
+    if name.startswith(("pyannote/", "pyannote-")):
+        return "pyannote"
+
+    local = Path(name).expanduser()
+    if local.is_dir():
+        try:
+            config = json.loads((local / "config.json").read_text())
+        except (OSError, json.JSONDecodeError):
+            return "mlx"
+        if config.get("model_type") in ("nemotron_diarization", "sortformer"):
+            return "mlx"
+    return "mlx"
 
 
 def transcribe_task(args: dict, parser: argparse.ArgumentParser):
@@ -57,6 +82,7 @@ def transcribe_task(args: dict, parser: argparse.ArgumentParser):
 
     hf_token: str = args.pop("hf_token")
     vad_method: str = args.pop("vad_method")
+    vad_model_name: str | None = args.pop("vad_model", None)
     vad_onset: float = args.pop("vad_onset")
     vad_offset: float = args.pop("vad_offset")
 
@@ -66,6 +92,7 @@ def transcribe_task(args: dict, parser: argparse.ArgumentParser):
     min_speakers: int = args.pop("min_speakers")
     max_speakers: int = args.pop("max_speakers")
     diarize_model_name: str = args.pop("diarize_model")
+    diarize_backend: str = args.pop("diarize_backend", "auto")
     print_progress: bool = args.pop("print_progress")
     return_speaker_embeddings: bool = args.pop("speaker_embeddings")
     # m-bain/whisperX PR #1474: carried on the MLX backend as sequential
@@ -146,6 +173,7 @@ def transcribe_task(args: dict, parser: argparse.ArgumentParser):
             "vad_onset": vad_onset,
             "vad_offset": vad_offset,
         },
+        vad_model_name=vad_model_name,
         task=task,
         local_files_only=model_cache_only,
         threads=faster_whisper_threads,
@@ -214,15 +242,31 @@ def transcribe_task(args: dict, parser: argparse.ArgumentParser):
 
     # >> Diarize
     if diarize:
-        if hf_token is None:
-            logger.warning(
-                "No --hf_token provided, needs to be saved in environment variable, otherwise will throw error loading diarization model"
+        resolved_backend = _resolve_diarize_backend(diarize_model_name, diarize_backend)
+        if resolved_backend == "pyannote":
+            if hf_token is None:
+                logger.warning(
+                    "No --hf_token provided, needs to be saved in environment variable, otherwise will throw error loading diarization model"
+                )
+            from whispermlx.diarize import DiarizationPipeline
+
+            diarize_model = DiarizationPipeline(
+                model_name=diarize_model_name,
+                token=hf_token,
+                device=device,
+                cache_dir=model_dir,
             )
+        else:
+            diarize_model = MLXDiarizationPipeline(
+                model_name=diarize_model_name,
+                device=device,
+                cache_dir=model_dir,
+            )
+
         tmp_results = results
         logger.info("Performing diarization...")
         logger.info(f"Using model: {diarize_model_name}")
         results = []
-        diarize_model = DiarizationPipeline(model_name=diarize_model_name, token=hf_token, device=device, cache_dir=model_dir)
         for result, input_audio_path in tmp_results:
             diarize_result = diarize_model(
                 input_audio_path,

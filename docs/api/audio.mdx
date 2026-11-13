@@ -81,10 +81,10 @@ aligned = whispermlx.align(result["segments"], model_a, metadata, audio, device=
 
 ```python Pass to DiarizationPipeline
 from whispermlx import load_audio
-from whispermlx.diarize import DiarizationPipeline
+from whispermlx.diarize_mlx import MLXDiarizationPipeline
 
 audio = load_audio("audio.mp3")
-diarize_model = DiarizationPipeline(token="hf_YOUR_TOKEN", device="mps")
+diarize_model = MLXDiarizationPipeline()
 diarize_df = diarize_model(audio)
 ```
 

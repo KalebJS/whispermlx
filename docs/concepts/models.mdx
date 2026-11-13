@@ -129,12 +129,14 @@ To use a custom alignment model, pass `--align_model <HF_REPO_ID>` on the CLI or
 
 ## Diarization model
 
-The diarization pipeline uses pyannote. The default model is:
+The diarization pipeline runs on MLX by default. The default model is:
 
 ```
-pyannote/speaker-diarization-community-1
+mlx-community/Nemotron-3-Diarization
 ```
 
-To use a different model, pass `--diarize_model <MODEL_NAME>` on the CLI or set `model_name` when constructing `DiarizationPipeline` directly.
+It supports up to 8 speakers and requires no Hugging Face token. Sortformer variants (`mlx-community/diar_streaming_sortformer_4spk-v2.1-fp16`, `mlx-community/diar_sortformer_4spk-v1-fp32`) are also supported through `--diarize_model`.
 
-Diarization models are also cached in the HuggingFace cache directory. Some models require accepting terms of use on HuggingFace and providing an access token via `--hf_token`.
+To use a different model, pass `--diarize_model <MODEL_NAME>` on the CLI or set `model_name` when constructing `MLXDiarizationPipeline` directly. The legacy pyannote backend is selected by passing a `pyannote/…` model name with `--diarize_backend pyannote` (requires the `[torch]` extra).
+
+Diarization models are cached in the Hugging Face cache directory. The pyannote model is gated, so it additionally requires accepting its terms of use on Hugging Face and providing an access token via `--hf_token`.

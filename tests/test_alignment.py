@@ -271,10 +271,10 @@ class TestLoadAlignModel:
         mock_hf_model.to.return_value = fake_model
 
         mocker.patch(
-            "whispermlx.alignment.Wav2Vec2Processor.from_pretrained", return_value=mock_processor
+            "whispermlx._align_torch.Wav2Vec2Processor.from_pretrained", return_value=mock_processor
         )
         mocker.patch(
-            "whispermlx.alignment.Wav2Vec2ForCTC.from_pretrained", return_value=mock_hf_model
+            "whispermlx._align_torch.Wav2Vec2ForCTC.from_pretrained", return_value=mock_hf_model
         )
 
         # Ensure "ja" is NOT in torchaudio.__all__
@@ -288,17 +288,17 @@ class TestLoadAlignModel:
     def test_network_error_warns_about_cache_only_flag(self, mocker):
         import torchaudio
 
-        import whispermlx.alignment as alignment_module
+        import whispermlx._align_torch as align_torch_module
         from whispermlx.alignment import load_align_model
 
         mocker.patch.object(torchaudio.pipelines, "__all__", [])
         mocker.patch(
-            "whispermlx.alignment.Wav2Vec2Processor.from_pretrained",
+            "whispermlx._align_torch.Wav2Vec2Processor.from_pretrained",
             side_effect=OSError(
                 "MaxRetryError('HTTPSConnectionPool(host='huggingface.co', port=443)')"
             ),
         )
-        mock_logger = mocker.patch.object(alignment_module, "logger")
+        mock_logger = mocker.patch.object(align_torch_module, "logger")
 
         with pytest.raises(ValueError):
             load_align_model("tr", "cpu", backend="torch")
@@ -315,15 +315,15 @@ class TestLoadAlignModel:
         """
         import torchaudio
 
-        import whispermlx.alignment as alignment_module
+        import whispermlx._align_torch as align_torch_module
         from whispermlx.alignment import load_align_model
 
         mocker.patch.object(torchaudio.pipelines, "__all__", [])
         mocker.patch(
-            "whispermlx.alignment.Wav2Vec2Processor.from_pretrained",
+            "whispermlx._align_torch.Wav2Vec2Processor.from_pretrained",
             side_effect=OSError("Can't load feature extractor for 'some/model'"),
         )
-        mock_logger = mocker.patch.object(alignment_module, "logger")
+        mock_logger = mocker.patch.object(align_torch_module, "logger")
 
         with pytest.raises(ValueError, match="Can't load feature extractor"):
             load_align_model("ru", "cpu", backend="torch")
@@ -344,10 +344,10 @@ class TestLoadAlignModel:
         mock_hf_model.to.return_value = torch.nn.Linear(5, 5)
 
         mocker.patch(
-            "whispermlx.alignment.Wav2Vec2Processor.from_pretrained", return_value=mock_processor
+            "whispermlx._align_torch.Wav2Vec2Processor.from_pretrained", return_value=mock_processor
         )
         mocker.patch(
-            "whispermlx.alignment.Wav2Vec2ForCTC.from_pretrained", return_value=mock_hf_model
+            "whispermlx._align_torch.Wav2Vec2ForCTC.from_pretrained", return_value=mock_hf_model
         )
         mocker.patch.object(torchaudio.pipelines, "__all__", [])
 
@@ -403,7 +403,6 @@ class TestMLXBackend:
     def test_mlx_unavailable_falls_back(self, mocker, monkeypatch):
         """A missing mlx-audio must degrade to the Hugging Face path under auto."""
         import whispermlx
-        import whispermlx.alignment as alignment_module
         from whispermlx.alignment import load_align_model
 
         mock_processor = mocker.MagicMock()
@@ -412,11 +411,13 @@ class TestMLXBackend:
         mock_hf_model.to.return_value = torch.nn.Linear(5, 5)
 
         mocker.patch(
-            "whispermlx.alignment.Wav2Vec2Processor.from_pretrained", return_value=mock_processor
+            "whispermlx._align_torch.Wav2Vec2Processor.from_pretrained", return_value=mock_processor
         )
         mocker.patch(
-            "whispermlx.alignment.Wav2Vec2ForCTC.from_pretrained", return_value=mock_hf_model
+            "whispermlx._align_torch.Wav2Vec2ForCTC.from_pretrained", return_value=mock_hf_model
         )
+        import whispermlx.alignment as alignment_module
+
         mock_logger = mocker.patch.object(alignment_module, "logger")
 
         monkeypatch.delattr(whispermlx, "_mlx_align", raising=False)
@@ -458,7 +459,6 @@ class TestMLXBackend:
     def test_mlx_missing_safetensors_falls_back(self, mocker):
         """Same checkpoint under auto: one info log, then the torch path."""
         import whispermlx._mlx_align as mlx_align
-        import whispermlx.alignment as alignment_module
         from whispermlx.alignment import load_align_model
 
         mocker.patch.object(
@@ -467,9 +467,11 @@ class TestMLXBackend:
             side_effect=mlx_align.UnsupportedCheckpointError("no model.safetensors"),
         )
         mocker.patch(
-            "whispermlx.alignment.Wav2Vec2Processor.from_pretrained",
+            "whispermlx._align_torch.Wav2Vec2Processor.from_pretrained",
             side_effect=OSError("Can't load feature extractor for 'some/model'"),
         )
+        import whispermlx.alignment as alignment_module
+
         mock_logger = mocker.patch.object(alignment_module, "logger")
 
         with pytest.raises(ValueError):

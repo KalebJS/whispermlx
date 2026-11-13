@@ -38,7 +38,8 @@ def make_args(tmp_path, **overrides):
         "no_align": False,
         "return_char_alignments": False,
         # vad
-        "vad_method": "pyannote",
+        "vad_method": "mlx-silero",
+        "vad_model": None,
         "vad_onset": 0.5,
         "vad_offset": 0.363,
         "chunk_size": 30,
@@ -46,7 +47,8 @@ def make_args(tmp_path, **overrides):
         "diarize": False,
         "min_speakers": None,
         "max_speakers": None,
-        "diarize_model": "pyannote/speaker-diarization-community-1",
+        "diarize_backend": "auto",
+        "diarize_model": "mlx-community/Nemotron-3-Diarization",
         "speaker_embeddings": False,
         # asr decoding
         "temperature": 0.0,
@@ -183,7 +185,7 @@ class TestTranscribeTaskIntegration:
             "whispermlx.transcribe.align",
             return_value=copy.deepcopy(ALIGNED_TRANSCRIPT),
         )
-        mock_diarize_class = mocker.patch("whispermlx.transcribe.DiarizationPipeline")
+        mock_diarize_class = mocker.patch("whispermlx.transcribe.MLXDiarizationPipeline")
         mock_diarize_instance = mocker.MagicMock()
         mock_diarize_instance.return_value = copy.deepcopy(DIARIZE_DF)
         mock_diarize_class.return_value = mock_diarize_instance
@@ -393,7 +395,7 @@ class TestTranscribeTaskIntegration:
             return_value=copy.deepcopy(ALIGNED_TRANSCRIPT),
         )
         embeddings = {"SPEAKER_00": [0.1, 0.2]}
-        mock_diarize_class = mocker.patch("whispermlx.transcribe.DiarizationPipeline")
+        mock_diarize_class = mocker.patch("whispermlx.transcribe.MLXDiarizationPipeline")
         mock_diarize_instance = mocker.MagicMock()
         mock_diarize_instance.return_value = (copy.deepcopy(DIARIZE_DF), embeddings)
         mock_diarize_class.return_value = mock_diarize_instance
@@ -442,3 +444,75 @@ class TestTranscribeTaskIntegration:
 
         # align should not be called when segments is empty
         mock_align.assert_not_called()
+
+
+@pytest.mark.integration
+class TestDiarizeBackendRouting:
+    def _run(self, tmp_path, mocker, **overrides):
+        mock_pipeline = _make_mock_pipeline(mocker)
+        mocker.patch("whispermlx.transcribe.load_model", return_value=mock_pipeline)
+        mocker.patch(
+            "whispermlx.transcribe.load_audio", return_value=np.zeros(16000, dtype=np.float32)
+        )
+        mocker.patch("whispermlx.transcribe.get_writer", return_value=mocker.MagicMock())
+        mocker.patch(
+            "whispermlx.transcribe.assign_word_speakers",
+            side_effect=lambda df, result, embeddings=None: result,
+        )
+
+        mlx_cls = mocker.patch("whispermlx.transcribe.MLXDiarizationPipeline")
+        py_cls = mocker.patch("whispermlx.diarize.DiarizationPipeline")
+
+        instance = mocker.MagicMock()
+        instance.return_value = copy.deepcopy(DIARIZE_DF)
+        mlx_cls.return_value = instance
+        py_cls.return_value = instance
+
+        from whispermlx.transcribe import transcribe_task
+
+        args = make_args(tmp_path, no_align=True, diarize=True, **overrides)
+        transcribe_task(args, _make_parser())
+        return mlx_cls, py_cls
+
+    def test_auto_routes_mlx_community_to_mlx(self, tmp_path, mocker):
+        mlx_cls, py_cls = self._run(
+            tmp_path, mocker, diarize_model="mlx-community/Nemotron-3-Diarization"
+        )
+        mlx_cls.assert_called_once()
+        py_cls.assert_not_called()
+
+    def test_auto_routes_pyannote_to_pyannote(self, tmp_path, mocker):
+        mlx_cls, py_cls = self._run(
+            tmp_path,
+            mocker,
+            diarize_model="pyannote/speaker-diarization-community-1",
+            hf_token="hf_test",  # nosec B106
+        )
+        py_cls.assert_called_once()
+        mlx_cls.assert_not_called()
+
+    def test_explicit_pyannote_backend(self, tmp_path, mocker):
+        mlx_cls, py_cls = self._run(
+            tmp_path,
+            mocker,
+            diarize_model="mlx-community/Nemotron-3-Diarization",
+            diarize_backend="pyannote",
+            hf_token="hf_test",  # nosec B106
+        )
+        py_cls.assert_called_once()
+        mlx_cls.assert_not_called()
+
+    def test_explicit_mlx_backend(self, tmp_path, mocker):
+        mlx_cls, py_cls = self._run(
+            tmp_path,
+            mocker,
+            diarize_model="pyannote/speaker-diarization-community-1",
+            diarize_backend="mlx",
+        )
+        mlx_cls.assert_called_once()
+        py_cls.assert_not_called()
+
+    def test_mlx_backend_gets_no_hf_token(self, tmp_path, mocker):
+        mlx_cls, _ = self._run(tmp_path, mocker)
+        assert "token" not in mlx_cls.call_args.kwargs
+        assert mlx_cls.call_args.kwargs["model_name"] == "mlx-community/Nemotron-3-Diarization"

@@ -1,9 +1,9 @@
 import logging
 from collections.abc import Iterable
+from typing import Any
 
 import numpy as np
 import pandas as pd
-import torch
 
 from whispermlx.asr import MLXWhisperPipeline
 from whispermlx.schema import AlignedTranscriptionResult
@@ -18,12 +18,13 @@ def load_align_model(
     model_name: str | None = ...,
     model_dir: str | None = ...,
     model_cache_only: bool = ...,
-) -> tuple[torch.nn.Module, dict]: ...
+    backend: str = ...,
+) -> tuple[Any, dict]: ...
 def align(
     transcript: Iterable[SingleSegment],
-    model: torch.nn.Module,
+    model: Any,
     align_model_metadata: dict,
-    audio: str | np.ndarray | torch.Tensor,
+    audio: str | np.ndarray,
     device: str,
     interpolate_method: str = ...,
     return_char_alignments: bool = ...,
@@ -41,6 +42,7 @@ def load_model(
     vad_model: Vad | None = ...,
     vad_method: str | None = ...,
     vad_options: dict | None = ...,
+    vad_model_name: str | None = ...,
     model: object = ...,
     task: str = ...,
     download_root: str | None = ...,
