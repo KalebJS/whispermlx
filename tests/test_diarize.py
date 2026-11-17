@@ -1,11 +1,24 @@
-"""Tests for whispermlx/diarize.py — IntervalTree and assign_word_speakers."""
+"""Tests for whispermlx/diarize.py — IntervalTree, assign_word_speakers, per-chunk embeddings."""
 
 import copy
 
+import numpy as np
 import pandas as pd
 import pytest
+import torch
+from pyannote.audio import Pipeline
+from pyannote.audio.core.io import Audio
+from pyannote.audio.models.embedding import WeSpeakerResNet34
+from pyannote.audio.pipelines import SpeakerDiarization
+from pyannote.audio.pipelines.speaker_verification import PyannoteAudioPretrainedSpeakerEmbedding
+from pyannote.core import SlidingWindow
+from pyannote.core import SlidingWindowFeature
 
+from whispermlx import diarize
+from whispermlx.diarize import DiarizationPipeline
 from whispermlx.diarize import IntervalTree
+from whispermlx.diarize import _get_embeddings_per_chunk
+from whispermlx.diarize import _supports_stacked_masks
 from whispermlx.diarize import assign_word_speakers
 
 
@@ -194,3 +207,121 @@ class TestAssignWordSpeakers:
         result = copy.deepcopy(minimal_transcript)
         out = assign_word_speakers(simple_diarize_df, result)
         assert out is result
+
+
+# ── Per-chunk embedding extraction ─────────────────────────────────────────────
+
+
+class _FakeDiarization(SpeakerDiarization):
+    """A SpeakerDiarization with just what embedding extraction reads, and no model downloads."""
+
+    def __init__(self, embedding=None, batch_size=4):
+        Pipeline.__init__(self)
+        if embedding is not None:
+            self._embedding = embedding
+        self._audio = Audio(sample_rate=16000)
+        self.embedding_batch_size = batch_size
+
+    def to(self, device):
+        return self
+
+
+@pytest.fixture(scope="module")
+def wespeaker_embedding():
+    torch.manual_seed(0)
+    return PyannoteAudioPretrainedSpeakerEmbedding(WeSpeakerResNet34().eval())
+
+
+@pytest.fixture
+def chunked_inputs():
+    """Random 8s waveform cut into 2s chunks every 0.5s, with 3 local speakers per chunk."""
+    rng = np.random.default_rng(0)
+    file = {
+        "waveform": torch.from_numpy(rng.standard_normal((1, 8 * 16000)).astype(np.float32)),
+        "sample_rate": 16000,
+    }
+    num_chunks, num_frames, num_speakers = 13, 50, 3
+    data = (rng.random((num_chunks, num_frames, num_speakers)) > 0.5).astype(np.float32)
+    data[:, :, 2] = 0.0  # a fully silent speaker slot, as is common in practice
+    data[0, :5, 0] = np.nan  # partial stitching may produce NaN
+    segmentations = SlidingWindowFeature(data, SlidingWindow(start=0.0, duration=2.0, step=0.5))
+    return file, segmentations
+
+
+@pytest.mark.parametrize("exclude_overlap", [False, True])
+@pytest.mark.parametrize("batch_size", [1, 4, 32])
+def test_per_chunk_embeddings_match_pyannote(
+    wespeaker_embedding, chunked_inputs, exclude_overlap, batch_size
+):
+    file, segmentations = chunked_inputs
+    pipeline = _FakeDiarization(wespeaker_embedding, batch_size)
+
+    expected = SpeakerDiarization.get_embeddings(
+        pipeline, file, segmentations, exclude_overlap=exclude_overlap
+    )
+    actual = _get_embeddings_per_chunk(
+        pipeline, file, segmentations, exclude_overlap=exclude_overlap
+    )
+
+    assert actual.shape == expected.shape == (13, 3, wespeaker_embedding.dimension)
+    np.testing.assert_array_equal(np.isnan(actual), np.isnan(expected))
+    np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=1e-5, equal_nan=True)
+
+
+def test_per_chunk_embeddings_report_progress(wespeaker_embedding, chunked_inputs):
+    file, segmentations = chunked_inputs
+    calls = []
+
+    def hook(step_name, step_artifact, file=None, total=None, completed=None):
+        calls.append(
+            (step_name, total, completed, None if step_artifact is None else step_artifact.shape)
+        )
+
+    _get_embeddings_per_chunk(
+        _FakeDiarization(wespeaker_embedding, 4), file, segmentations, hook=hook
+    )
+
+    dim = wespeaker_embedding.dimension
+    assert calls == [
+        ("embeddings", 4, 0, None),
+        ("embeddings", 4, 1, (12, dim)),
+        ("embeddings", 4, 2, (12, dim)),
+        ("embeddings", 4, 3, (12, dim)),
+        ("embeddings", 4, 4, (3, dim)),
+    ]
+
+
+def test_supports_stacked_masks_for_wespeaker(wespeaker_embedding):
+    assert _supports_stacked_masks(wespeaker_embedding) is True
+
+
+class _OtherBackend:
+    """Mask-before-network backend shape (SpeechBrain, NeMo, ONNX): no model_ to pool with."""
+
+    def __call__(self, waveforms, masks=None):
+        return np.zeros((waveforms.shape[0], 192))
+
+
+def test_supports_stacked_masks_rejects_other_backends():
+    assert _supports_stacked_masks(_OtherBackend()) is False
+
+
+def _load_pipeline(monkeypatch, fake):
+    monkeypatch.setattr(diarize, "require_supported_platform", lambda: None)
+    monkeypatch.setattr(diarize.Pipeline, "from_pretrained", lambda *args, **kwargs: fake)
+    return DiarizationPipeline(device="cpu").model
+
+
+def test_pipeline_installs_per_chunk_embeddings(monkeypatch, wespeaker_embedding):
+    model = _load_pipeline(monkeypatch, _FakeDiarization(wespeaker_embedding))
+    assert model.get_embeddings.__func__ is _get_embeddings_per_chunk
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [_FakeDiarization(_OtherBackend()), _FakeDiarization(embedding=None)],
+    ids=["unsupported-backend", "no-embedding-attribute"],
+)
+def test_pipeline_keeps_pyannote_embeddings_otherwise(monkeypatch, fake):
+    model = _load_pipeline(monkeypatch, fake)
+    assert model.get_embeddings.__func__ is SpeakerDiarization.get_embeddings
