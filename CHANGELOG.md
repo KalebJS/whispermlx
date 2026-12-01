@@ -1,3 +1,11 @@
+## v3.15.0 (2026-12-01)
+
+### Feat
+
+- port upstream HF fallback for align models when torchaudio is unusable
+- port upstream numba-accelerated forced alignment
+- implement hotwords on MLX backend
+
 ## v3.14.0 (2026-09-30)
 
 ### Feat
