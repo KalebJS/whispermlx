@@ -91,7 +91,7 @@ Short names are automatically mapped to their `mlx-community` equivalents. Full 
 
 ## Comparison with WhisperX
 
-whispermlx tracks upstream [WhisperX](https://github.com/m-bain/whisperX)'s pipeline and API, with the inference backend swapped to MLX. Everything downstream of ASR (alignment, diarization, output formats) is unchanged.
+whispermlx tracks upstream [WhisperX](https://github.com/m-bain/whisperX)'s pipeline and API, with the inference backend swapped to MLX. Everything downstream of ASR (alignment, diarization, output formats) is unchanged. Upstream reviewed through [whisperX@8d8e43b](https://github.com/m-bain/whisperX/commit/8d8e43b) (2026-11-21).
 
 ### Feature parity
 
@@ -105,13 +105,14 @@ whispermlx tracks upstream [WhisperX](https://github.com/m-bain/whisperX)'s pipe
 | Python API | `load_model`, `transcribe`, `align`, `assign_word_speakers` | Same signatures | Drop-in compatible |
 | Batched inference | ✅ context-aware batching | ❌ per-segment | `batch_size` accepted but unused; `--interleaved_context` runs as sequential context carry-over instead of batched streams |
 | CUDA / NVIDIA GPU | ✅ | ❌ | Apple Silicon only |
+| Ascend NPU / other non-CUDA accelerators | ✅ auto-detected, with CTranslate2 CPU fallback | ❌ | No NPU path in the MLX backend; Apple Silicon only |
 | Apple Silicon GPU | ❌ (CPU only) | ✅ MLX unified memory | Native, no CUDA |
 
 ### API compatibility
 
 | Parameter | WhisperX | whispermlx |
 |---|---|---|
-| `device` | Controls ASR + PyTorch models | Controls VAD/alignment/diarization only; MLX inference auto-uses GPU |
+| `device` | Auto-detected (CUDA > NPU > CPU); controls ASR + PyTorch models | Defaults to `mps`; controls VAD/alignment/diarization only; MLX inference auto-uses GPU |
 | `compute_type` | float16 / float32 / int8 | Accepted, ignored |
 | `device_index`, `threads`, `download_root`, `local_files_only`, `use_auth_token` | Used | Accepted for compatibility, ignored |
 | `asr_options` | Full faster-whisper options | Only `initial_prompt` and `hotwords` are used |
