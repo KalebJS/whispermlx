@@ -12,6 +12,7 @@ from whispermlx.audio import load_audio
 from whispermlx.diarize import DiarizationPipeline
 from whispermlx.diarize import assign_word_speakers
 from whispermlx.log_utils import get_logger
+from whispermlx.platform_utils import require_supported_platform
 from whispermlx.schema import AlignedTranscriptionResult
 from whispermlx.schema import TranscriptionResult
 from whispermlx.utils import LANGUAGES
@@ -28,6 +29,8 @@ def transcribe_task(args: dict, parser: argparse.ArgumentParser):
         args: Dictionary of command-line arguments.
         parser: argparse.ArgumentParser object.
     """
+    require_supported_platform()
+
     # fmt: off
 
     model_name: str = args.pop("model")

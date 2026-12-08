@@ -1,12 +1,8 @@
 from collections.abc import Callable
+from typing import NotRequired
 from typing import TypedDict
 
 ProgressCallback = Callable[[float], None] | None
-
-try:
-    from typing import NotRequired
-except ImportError:
-    from typing_extensions import NotRequired
 
 
 class SingleWordSegment(TypedDict):

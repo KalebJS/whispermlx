@@ -9,6 +9,7 @@ from tqdm import tqdm
 from whispermlx.audio import SAMPLE_RATE
 from whispermlx.audio import load_audio
 from whispermlx.log_utils import get_logger
+from whispermlx.platform_utils import require_supported_platform
 from whispermlx.schema import ProgressCallback
 from whispermlx.schema import SingleSegment
 from whispermlx.schema import TranscriptionResult
@@ -307,6 +308,8 @@ def load_model(
     Returns:
         An MLXWhisperPipeline ready for transcription.
     """
+    require_supported_platform()
+
     model_path = _resolve_mlx_model(whisper_arch)
     logger.info(f"Loading MLX Whisper model: {model_path}")
 

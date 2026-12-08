@@ -6,6 +6,7 @@ from pyannote.audio import Pipeline
 from whispermlx.audio import SAMPLE_RATE
 from whispermlx.audio import load_audio
 from whispermlx.log_utils import get_logger
+from whispermlx.platform_utils import require_supported_platform
 from whispermlx.schema import AlignedTranscriptionResult
 from whispermlx.schema import ProgressCallback
 from whispermlx.schema import TranscriptionResult
@@ -98,6 +99,8 @@ class DiarizationPipeline:
         device: str | torch.device | None = "mps",
         cache_dir=None,
     ):
+        require_supported_platform()
+
         if isinstance(device, str):
             device = torch.device(device)
         model_config = model_name or "pyannote/speaker-diarization-community-1"

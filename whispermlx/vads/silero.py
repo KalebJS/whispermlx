@@ -6,6 +6,7 @@ import torch
 
 from whispermlx.diarize import Segment as SegmentX
 from whispermlx.log_utils import get_logger
+from whispermlx.platform_utils import require_supported_platform
 from whispermlx.vads.vad import Vad
 
 logger = get_logger(__name__)
@@ -16,6 +17,7 @@ AudioFile = str | Path | IOBase | Mapping
 class Silero(Vad):
     # check again default values
     def __init__(self, **kwargs):
+        require_supported_platform()
         logger.info("Performing voice activity detection using Silero...")
         super().__init__(kwargs["vad_onset"])
 

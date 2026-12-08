@@ -40,9 +40,9 @@ whisper(ml)x runs a three-stage pipeline on your audio:
 
 ## System requirements
 
-- **Apple Silicon Mac** — M1, M2, M3, or M4 chip (required for MLX inference)
-- **macOS** — any version supported by your chip
-- **Python** — 3.10, 3.11, 3.12, or 3.13
+- **Apple Silicon Mac** — M-series chip (required for MLX inference)
+- **macOS** — 15 (Sequoia) or newer
+- **Python** — 3.11, 3.12, or 3.13
 
 <Note>
   MLX only runs on Apple Silicon. whisper(ml)x will not work on Intel Macs or non-macOS platforms for transcription. The `device` parameter controls PyTorch models (VAD, alignment, diarization) only — MLX Whisper always uses the Apple Silicon GPU automatically.

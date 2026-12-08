@@ -31,6 +31,7 @@ except Exception:
 from whispermlx.audio import SAMPLE_RATE
 from whispermlx.audio import load_audio
 from whispermlx.log_utils import get_logger
+from whispermlx.platform_utils import require_supported_platform
 from whispermlx.schema import AlignedTranscriptionResult
 from whispermlx.schema import ProgressCallback
 from whispermlx.schema import SegmentData
@@ -124,6 +125,8 @@ def load_align_model(
     model_dir=None,
     model_cache_only: bool = False,
 ):
+    require_supported_platform()
+
     if model_name is None:
         # use default model
         if language_code in DEFAULT_ALIGN_MODELS_TORCH:
@@ -218,6 +221,7 @@ def align(
     """
     Align phoneme recognition predictions to known transcription.
     """
+    require_supported_platform()
 
     if not torch.is_tensor(audio):
         if isinstance(audio, str):

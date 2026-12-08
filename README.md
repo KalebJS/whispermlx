@@ -17,6 +17,8 @@ A fork of [WhisperX](https://github.com/m-bain/whisperX) with the inference back
 
 ## Installation
 
+Requires an Apple Silicon Mac on macOS 15 (Sequoia) or newer and Python 3.11–3.13.
+
 ```bash
 pip install whispermlx
 ```

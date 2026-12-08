@@ -5,9 +5,9 @@ description: "Install whisper(ml)x on Apple Silicon and configure optional featu
 
 ## Requirements
 
-- **Apple Silicon Mac** — M1, M2, M3, or M4 chip
-- **macOS** — any version supported by your chip
-- **Python** — 3.10, 3.11, 3.12, or 3.13
+- **Apple Silicon Mac** — M-series chip
+- **macOS** — 15 (Sequoia) or newer
+- **Python** — 3.11, 3.12, or 3.13
 
 <Warning>
   whisper(ml)x requires Apple Silicon. MLX inference does not run on Intel Macs or other platforms.
@@ -30,12 +30,13 @@ uv add whispermlx
 This installs all required dependencies, including:
 
 - `mlx-whisper` — ASR inference on Apple Silicon
-- `torch` and `torchaudio` — CPU wheels, used by VAD and alignment models
+- `torch` and `torchaudio` — CPU wheels, used by VAD, alignment, and diarization models
+- `torchcodec` — audio decoding for pyannote
 - `transformers` — wav2vec2 alignment models
 - `pyannote-audio` — VAD and speaker diarization
 
 <Note>
-  `torch` and `torchaudio` are installed as CPU wheels from the PyTorch CPU index. They are used for VAD and alignment — not for Whisper inference, which runs via MLX.
+  `torch`, `torchaudio`, and `torchvision` are installed as CPU wheels from the PyTorch CPU index. They are used for VAD, alignment, and diarization — not for Whisper inference, which runs via MLX.
 </Note>
 
 ## Model downloads
@@ -97,7 +98,6 @@ Speaker diarization requires a Hugging Face access token and acceptance of the p
 
 | Python version | Supported |
 |---|---|
-| 3.10 | Yes |
 | 3.11 | Yes |
 | 3.12 | Yes |
 | 3.13 | Yes |

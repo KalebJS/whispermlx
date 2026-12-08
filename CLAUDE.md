@@ -63,4 +63,4 @@ Audio → load_audio() (16kHz) → VAD segments → MLX Whisper → [wav2vec2 al
 - **Linter/formatter**: `ruff` (isort with `force-single-line`, rules E/F/W/I/B/UP)
 - **Security**: `bandit` (skips B101)
 - **Versioning**: `commitizen` with conventional commits, `tag_format = "v$version"`
-- **CI**: GitHub Actions — `python-compatibility.yml` (macos-latest, Python 3.10–3.14), `build-and-release.yml` (PyPI trusted publishing via OIDC on tag push)
+- **CI**: GitHub Actions — `python-compatibility.yml` (macos-latest, Python 3.11–3.13), `build-and-release.yml` (PyPI trusted publishing via OIDC on tag push)

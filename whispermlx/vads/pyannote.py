@@ -13,12 +13,15 @@ from pyannote.core import SlidingWindowFeature
 
 from whispermlx.diarize import Segment as SegmentX
 from whispermlx.log_utils import get_logger
+from whispermlx.platform_utils import require_supported_platform
 from whispermlx.vads.vad import Vad
 
 logger = get_logger(__name__)
 
 
 def load_vad_model(device, vad_onset=0.500, vad_offset=0.363, token=None, model_fp=None):
+    require_supported_platform()
+
     model_dir = torch.hub._get_torch_home()
 
     main_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
