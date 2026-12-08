@@ -1,3 +1,13 @@
+## v4.0.0rc1 (2026-12-08)
+
+### BREAKING CHANGE
+
+- whispermlx now requires Python 3.11+ and macOS 15+ (Sequoia).
+
+### Feat
+
+- require Python 3.11+, macOS 15+, and torch 2.15
+
 ## v3.15.0 (2026-12-01)
 
 ### Feat
