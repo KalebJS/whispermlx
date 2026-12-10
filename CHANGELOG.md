@@ -1,3 +1,7 @@
+## v4.0.0 (2026-12-10)
+
+Stable release of v4.0.0rc1. Verified on a 1-hour Dutch recording with `large-v3`, pyannote VAD, and diarization on MPS.
+
 ## v4.0.0rc1 (2026-12-08)
 
 ### BREAKING CHANGE
