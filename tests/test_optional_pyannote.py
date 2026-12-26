@@ -22,6 +22,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 _HIDE_PACKAGES = textwrap.dedent(
     """
     import importlib.machinery
+    import sys
+    from unittest.mock import MagicMock
 
     _HIDDEN = {"pyannote", "torchcodec", "torchaudio"}
     _orig_find_spec = importlib.machinery.PathFinder.find_spec
@@ -32,6 +34,19 @@ _HIDE_PACKAGES = textwrap.dedent(
         return _orig_find_spec(fullname, path, target)
 
     importlib.machinery.PathFinder.find_spec = classmethod(_find_spec)
+
+    try:
+        import mlx.core  # noqa: F401
+    except (ImportError, OSError):
+        for _mod in (
+            "mlx",
+            "mlx.core",
+            "mlx_whisper",
+            "mlx_whisper.audio",
+            "mlx_whisper.decoding",
+            "mlx_whisper.load_models",
+        ):
+            sys.modules.setdefault(_mod, MagicMock())
     """
 )
 
