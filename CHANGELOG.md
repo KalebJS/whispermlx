@@ -1,3 +1,9 @@
+## v4.0.2 (2026-12-26)
+
+### Perf
+
+- **diarize**: extract speaker embeddings once per chunk instead of once per speaker
+
 ## v4.0.1 (2026-12-26)
 
 ### Fix
