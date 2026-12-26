@@ -1,13 +1,18 @@
+import math
+import types
+
 import numpy as np
 import pandas as pd
 import torch
 
 try:
     from pyannote.audio import Pipeline
+    from pyannote.audio.pipelines import SpeakerDiarization
 
     _PYANNOTE_IMPORT_ERROR = None
 except (ImportError, OSError) as e:  # optional at runtime (missing or broken install)
     Pipeline = None
+    SpeakerDiarization = None
     _PYANNOTE_IMPORT_ERROR = e
 
 from whispermlx.audio import SAMPLE_RATE
@@ -98,6 +103,105 @@ class IntervalTree:
         return self.speakers[nearest_idx]
 
 
+def _supports_stacked_masks(embedding) -> bool:
+    """
+    Check whether an embedding model accepts (batch, speakers, frames) masks in a single call.
+
+    pyannote-native WeSpeaker models only apply masks in their statistics pooling layer,
+    which already supports a speakers dimension. Other backends (SpeechBrain, NeMo, ONNX)
+    apply masks before the frame-wise network and must keep pyannote's per-pair loop.
+
+    Every attribute _get_embeddings_per_chunk reads from the embedding is touched here,
+    so a rename in a future pyannote release falls back to the stock loop instead of
+    failing mid-diarization.
+    """
+    try:
+        _ = embedding.min_num_samples
+        with torch.inference_mode():
+            waveforms = torch.zeros(1, 1, embedding.sample_rate, device=embedding.device)
+            weights = torch.ones(1, 2, 10, device=embedding.device)
+            output = embedding.model_(waveforms, weights=weights)
+        return tuple(output.shape) == (1, 2, embedding.dimension)
+    except Exception:
+        return False
+
+
+def _get_embeddings_per_chunk(
+    self: SpeakerDiarization,
+    file,
+    binary_segmentations,
+    exclude_overlap: bool = False,
+    hook=None,
+):
+    """
+    Drop-in replacement for SpeakerDiarization.get_embeddings that runs the embedding
+    model once per chunk instead of once per (chunk, speaker) pair.
+
+    pyannote feeds the same chunk waveform to the embedding model once for every local
+    speaker, while the speaker mask only enters at the final pooling layer. Stacking a
+    chunk's masks and pooling them in one call yields the same embeddings (up to float
+    noise) with num_speakers times less work in the frame-wise network.
+    """
+    if self.training:
+        return SpeakerDiarization.get_embeddings(
+            self, file, binary_segmentations, exclude_overlap=exclude_overlap, hook=hook
+        )
+
+    sliding_window = binary_segmentations.sliding_window
+    data = binary_segmentations.data
+    num_chunks, num_frames, _ = data.shape
+
+    if exclude_overlap:
+        num_samples = sliding_window.duration * self._embedding.sample_rate
+        min_num_frames = math.ceil(num_frames * self._embedding.min_num_samples / num_samples)
+
+    model = self._embedding.model_
+    device = self._embedding.device
+    batch_size = self.embedding_batch_size
+    batch_count = math.ceil(num_chunks / batch_size)
+
+    if hook is not None:
+        hook("embeddings", None, total=batch_count, completed=0)
+
+    embedding_batches = []
+    for i, start in enumerate(range(0, num_chunks, batch_size), 1):
+        end = min(start + batch_size, num_chunks)
+        waveforms = torch.stack(
+            [self._audio.crop(file, sliding_window[c], mode="pad")[0] for c in range(start, end)]
+        )
+
+        # Masks are built per batch so memory stays flat on long recordings.
+        batch = data[start:end]
+        # masks may contain NaN (in case of partial stitching)
+        masks = np.nan_to_num(batch, nan=0.0)
+        if exclude_overlap:
+            # same rule as pyannote: use the overlap-free mask when it is long enough
+            # to extract an embedding from, otherwise fall back to the full mask.
+            # Overlap is computed before NaN removal, so frames with NaN never count as clean.
+            clean_frames = np.sum(batch, axis=2, keepdims=True) < 2
+            clean_masks = np.nan_to_num(batch * clean_frames, nan=0.0)
+            use_clean = np.sum(clean_masks, axis=1, keepdims=True) > min_num_frames
+            masks = np.where(use_clean, clean_masks, masks)
+        # (batch, num_speakers, num_frames)
+        masks = torch.from_numpy(np.ascontiguousarray(masks.transpose(0, 2, 1), dtype=np.float32))
+
+        with torch.inference_mode():
+            embedding_batch = model(waveforms.to(device), weights=masks.to(device))
+        embedding_batch = embedding_batch.cpu().numpy()
+        embedding_batches.append(embedding_batch)
+
+        if hook is not None:
+            hook(
+                "embeddings",
+                embedding_batch.reshape(-1, embedding_batch.shape[-1]),
+                total=batch_count,
+                completed=i,
+            )
+
+    # (num_chunks, num_speakers, dimension)
+    return np.concatenate(embedding_batches, axis=0)
+
+
 class DiarizationPipeline:
     def __init__(
         self,
@@ -120,6 +224,15 @@ class DiarizationPipeline:
         self.model = Pipeline.from_pretrained(model_config, token=token, cache_dir=cache_dir).to(
             device
         )
+        # _embedding and _audio are private to pyannote and may be renamed upstream.
+        if (
+            isinstance(self.model, SpeakerDiarization)
+            and hasattr(self.model, "_audio")
+            and _supports_stacked_masks(getattr(self.model, "_embedding", None))
+        ):
+            self.model.get_embeddings = types.MethodType(_get_embeddings_per_chunk, self.model)
+        else:
+            logger.debug("Using pyannote's per-speaker embedding extraction")
 
     def __call__(
         self,
