@@ -15,9 +15,14 @@ dependencies = [
     "omegaconf>=2.3.0",
     "pandas>=2.2.3",
     "pyannote-audio>=4.2.0",
+    # used by interpolate_nans(method="nearest") in alignment; previously only
+    # arrived transitively via pyannote-audio
+    "scipy>=1.15.1",
     "huggingface-hub>=0.28.1",
     "tqdm>=4.0.0",
     "torch~=2.15.0",
+    # pyannote-audio pulls in torchaudio unconstrained; keep it ABI-matched with
+    # torch~=2.15.0 (TorchAudio 2.11.1 is stable-ABI compatible with torch 2.15).
     "torchaudio~=2.11.1",
     "torchvision~=0.29.2",
     "torchcodec>=0.17.0,<1.0",

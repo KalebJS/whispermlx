@@ -93,15 +93,15 @@ Short names are automatically mapped to their `mlx-community` equivalents. Full 
 
 ## Comparison with WhisperX
 
-whispermlx tracks upstream [WhisperX](https://github.com/m-bain/whisperX)'s pipeline and API, with the inference backend swapped to MLX. Everything downstream of ASR (alignment, diarization, output formats) is unchanged. Upstream reviewed through [whisperX@8d8e43b](https://github.com/m-bain/whisperX/commit/8d8e43b) (2026-11-21).
+whispermlx tracks upstream [WhisperX](https://github.com/m-bain/whisperX)'s pipeline and API, with the inference backend swapped to MLX. Everything downstream of ASR (alignment, diarization, output formats) is unchanged. Upstream reviewed through [whisperX@46a4714](https://github.com/m-bain/whisperX/commit/46a4714) (2026-12-24).
 
 ### Feature parity
 
 | Feature | WhisperX | whispermlx | Notes |
 |---|---|---|---|
-| VAD preprocessing | ✅ pyannote / silero | ✅ pyannote / silero | Identical |
+| VAD preprocessing | ✅ pyannote / silero | ✅ pyannote / silero | Identical; both fall back to Silero if pyannote is unavailable at runtime |
 | Word-level timestamps | ✅ wav2vec2 alignment | ✅ wav2vec2 alignment | Identical; adds Indonesian (`id`) model |
-| Speaker diarization | ✅ pyannote-audio | ✅ pyannote-audio | Identical |
+| Speaker diarization | ✅ pyannote-audio | ✅ pyannote-audio | Identical; raises a clear error if pyannote is unavailable |
 | Output formats | srt, vtt, txt, tsv, json, aud | srt, vtt, txt, tsv, json, aud | Identical |
 | CLI flags | Full set | Full set | Identical; adds `--log-level` |
 | Python API | `load_model`, `transcribe`, `align`, `assign_word_speakers` | Same signatures | Drop-in compatible |
@@ -126,7 +126,8 @@ whispermlx tracks upstream [WhisperX](https://github.com/m-bain/whisperX)'s pipe
 |---|---|---|
 | ASR backend | ctranslate2 + faster-whisper | mlx-whisper |
 | Alignment | transformers (wav2vec2) | transformers (wav2vec2) |
-| VAD + diarization | pyannote-audio | pyannote-audio |
+| VAD + diarization | pyannote-audio (skipped on Linux aarch64; Silero fallback) | pyannote-audio (required on macOS; Silero fallback at runtime) |
+| Alignment interpolation | scipy (direct) | scipy (direct) |
 | Torch | CUDA/CPU wheels | CPU wheels only |
 | torchaudio | required | Required (CPU wheels); falls back to Hugging Face checkpoints if torchaudio is unusable |
 | Extra | triton, torchcodec | tqdm; optional `numba` via `[fast]` |

@@ -13,6 +13,7 @@ from whispermlx.platform_utils import require_supported_platform
 from whispermlx.schema import ProgressCallback
 from whispermlx.schema import SingleSegment
 from whispermlx.schema import TranscriptionResult
+from whispermlx.vads import PYANNOTE_IMPORT_ERROR
 from whispermlx.vads import Pyannote
 from whispermlx.vads import Silero
 from whispermlx.vads import Vad
@@ -166,6 +167,11 @@ class MLXWhisperPipeline:
             waveform = self.vad_model.preprocess_audio(audio)
             merge_chunks = self.vad_model.merge_chunks
         else:
+            if Pyannote is None:
+                raise ImportError(
+                    "A custom vad_model that is not a whispermlx Vad requires pyannote-audio "
+                    f"for pre/post-processing, which is not available ({PYANNOTE_IMPORT_ERROR!r})."
+                ) from PYANNOTE_IMPORT_ERROR
             waveform = Pyannote.preprocess_audio(audio)
             merge_chunks = Pyannote.merge_chunks
 
@@ -328,6 +334,12 @@ def load_model(
         logger.info("Using manually assigned vad_model.")
         resolved_vad = vad_model
     else:
+        if vad_method == "pyannote" and Pyannote is None:
+            logger.warning(
+                f"Pyannote VAD is not available ({PYANNOTE_IMPORT_ERROR!r}); "
+                "falling back to Silero VAD."
+            )
+            vad_method = "silero"
         if vad_method == "silero":
             resolved_vad = Silero(device=device, **default_vad_options)
         elif vad_method == "pyannote":
